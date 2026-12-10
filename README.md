@@ -1,8 +1,8 @@
-# Revise
+# Studly
 
 Paste a YouTube lecture link. First you see **what viewers say** (pros and cons from the comments) and the **topics with timestamps**, so you can decide whether the lecture is worth your time. When you're ready, one tap makes **exam notes** (formulas, definitions, likely exam questions, saved as PDF) and **5 to 10 practice questions**, using only what the teacher taught, in the teacher's own words. Every note and question links back to the moment in the lecture.
 
-Working name: "Revise" (placeholder).
+Live at studly-learn.netlify.app (once deployed).
 
 ## How it works
 

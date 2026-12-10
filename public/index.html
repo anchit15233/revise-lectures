@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Studly: exam notes from YouTube lectures</title>
+<meta name="description" content="Paste a YouTube lecture. See what viewers say and its topics, then get exam notes and practice questions in your teacher's words.">
+<meta name="theme-color" content="#FAF8F3">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div id="app">
+
+  <!-- Home -->
+  <main id="home" class="view home">
+    <header class="bar"><span class="wordmark">Studly</span></header>
+    <div class="home-main">
+      <div class="intro">
+        <h1>Watched the lecture? Now revise it.</h1>
+        <p>Paste a YouTube lecture. See what viewers say and its topics, then get exam notes in your teacher's words and questions to test yourself.</p>
+      </div>
+      <form id="link-form" novalidate>
+        <label for="link">Lecture link</label>
+        <div class="field" id="field">
+          <input id="link" type="url" inputmode="url" autocomplete="off" placeholder="youtube.com/watch?v=…" aria-describedby="link-error">
+          <button type="button" id="paste" class="paste" hidden>Paste</button>
+        </div>
+        <p id="link-error" class="field-error" role="alert"></p>
+        <button type="submit" class="primary" id="go">Open lecture</button>
+      </form>
+    </div>
+    <p class="fine">Public lectures up to 3 hours.</p>
+  </main>
+
+  <!-- Lecture -->
+  <div id="lecture" class="view lecture" hidden>
+    <header class="bar">
+      <a href="#" id="back" class="icon-btn" aria-label="New lecture"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M14 4l-7 7 7 7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      <span class="wordmark small">Studly</span>
+      <span class="icon-btn" aria-hidden="true"></span>
+    </header>
+    <div class="player-wrap" id="player-wrap"><div id="player"></div></div>
+    <div class="lecture-head">
+      <h1 id="v-title"></h1>
+      <p id="v-meta" class="meta"></p>
+    </div>
+    <nav id="tabs" class="tabs" role="tablist" hidden>
+      <button role="tab" id="tab-overview" aria-controls="p-overview" aria-selected="true">Overview</button>
+      <button role="tab" id="tab-notes" aria-controls="p-notes" aria-selected="false">Notes</button>
+      <button role="tab" id="tab-practice" aria-controls="p-practice" aria-selected="false">Practice</button>
+    </nav>
+
+    <section id="p-overview" class="panel" role="tabpanel" aria-labelledby="tab-overview">
+      <section class="block viewers" aria-labelledby="h-viewers">
+        <div class="block-head"><h2 id="h-viewers">What viewers say</h2><span id="viewers-count" class="meta"></span></div>
+        <div id="viewers-body"></div>
+      </section>
+      <section class="block" aria-labelledby="h-topics">
+        <div class="block-head"><h2 id="h-topics">Topics</h2><span id="topics-note" class="meta"></span></div>
+        <ol id="topics" class="topics"></ol>
+      </section>
+    </section>
+
+    <section id="p-notes" class="panel" role="tabpanel" aria-labelledby="tab-notes" hidden>
+      <div id="notes-body"></div>
+    </section>
+
+    <section id="p-practice" class="panel" role="tabpanel" aria-labelledby="tab-practice" hidden>
+      <div id="practice-body"></div>
+    </section>
+
+    <div id="cta" class="cta" hidden>
+      <button type="button" class="primary" id="make-notes">Make exam notes and questions</button>
+      <span class="meta">When you're ready. Takes a few minutes.</span>
+    </div>
+  </div>
+
+  <!-- Problem -->
+  <main id="problem" class="view problem" hidden>
+    <header class="bar"><span class="wordmark">Studly</span></header>
+    <div class="problem-main">
+      <h1 id="problem-title">We couldn't open this lecture</h1>
+      <p id="problem-text"></p>
+      <a href="#" class="primary as-link" id="problem-back">Try another link</a>
+    </div>
+  </main>
+</div>
+
+<!-- Only used when saving the notes as PDF -->
+<div id="print" aria-hidden="true"></div>
+</body>
+</html>

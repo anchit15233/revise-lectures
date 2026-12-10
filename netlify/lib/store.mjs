@@ -1,0 +1,41 @@
+// Where results live between requests: Netlify Blobs on Netlify, an in-memory map locally and in tests.
+// Keys: video/<id>, reviews/<id>, topics/<id>, notes/<id>, usage/<yyyy-mm-dd>/<ip>.
+
+const memory = new Map();
+
+function memoryStore() {
+  return {
+    async get(key) { return memory.has(key) ? structuredClone(memory.get(key)) : null; },
+    async set(key, value) { memory.set(key, structuredClone(value)); },
+    async delete(key) { memory.delete(key); },
+  };
+}
+
+let cached = null;
+export async function openStore(env = process.env) {
+  if (env.LECTURE_STORE === 'memory') return memoryStore();
+  if (cached) return cached;
+  const { getStore } = await import('@netlify/blobs');
+  const s = getStore({ name: 'lectures', consistency: 'strong' });
+  cached = {
+    async get(key) { return s.get(key, { type: 'json' }); },
+    async set(key, value) { await s.setJSON(key, value); },
+    async delete(key) { await s.delete(key); },
+  };
+  return cached;
+}
+
+export function _clearMemory() { memory.clear(); }
+
+// A job left "running" longer than a background function can live has died; it may be restarted.
+export const STALE_MS = 16 * 60_000;
+export const QUEUED_STALE_MS = 2 * 60_000; // the background function never picked it up
+
+/** True when a part (reviews, topics or notes) should be started again: never started, failed or died. */
+export function needsStart(rec, now = Date.now()) {
+  if (!rec) return true;
+  if (rec.status === 'error') return true;
+  if (rec.status === 'queued' && now - (rec.at || 0) > QUEUED_STALE_MS) return true;
+  if (rec.status === 'running' && now - (rec.at || 0) > STALE_MS) return true;
+  return false;
+}

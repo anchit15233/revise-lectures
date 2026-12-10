@@ -1,0 +1,139 @@
+// End-to-end: real Chrome at phone size against the local server, with YouTube and Gemini faked.
+// Saves screenshots to docs/screenshots and fails on any console error.
+import { chromium } from 'playwright-core';
+import { mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { start } from '../tools/dev-server.mjs';
+import { makeFetch } from './mock-upstream.mjs';
+
+const env = { ...process.env, LECTURE_STORE: 'memory', YOUTUBE_API_KEY: 'yt-test-key', GEMINI_API_KEY: 'g', DAILY_LIMIT: '0' };
+const upstream = makeFetch({});
+const delayed = async (url, init) => {
+  const u = String(url);
+  if (u.includes('generativelanguage') && init?.body && /exam revision notes/.test(init.body)) await new Promise((r) => setTimeout(r, 2500));
+  if (u.includes('generativelanguage') && init?.body && /List the topics/.test(init.body)) await new Promise((r) => setTimeout(r, 4000));
+  return upstream(url, init);
+};
+const server = await start({ port: 0, fetchImpl: delayed, env });
+const base = `http://localhost:${server.address().port}`;
+const shots = new URL('../docs/screenshots/', import.meta.url).pathname;
+mkdirSync(shots, { recursive: true });
+
+// A stand-in for the YouTube player that records seeks.
+const FAKE_YT = `window.__seeks=[];window.YT={Player:function(id,o){var el=document.getElementById(id);var f=document.createElement('div');
+f.style.cssText='width:100%;height:100%;background:#222;color:#aaa;display:flex;align-items:center;justify-content:center;font:13px sans-serif';f.textContent='YouTube player (test stand-in)';el.replaceWith(f);
+var t=0;this.seekTo=function(s){t=s;window.__seeks.push(s)};this.playVideo=function(){};this.getPlayerState=function(){return window.__seeks.length?1:-1};this.getCurrentTime=function(){return t};this.destroy=function(){};
+var self=this;setTimeout(function(){o.events.onReady({target:self})},50)}};setTimeout(function(){window.onYouTubeIframeAPIReady&&window.onYouTubeIframeAPIReady()},0);`;
+
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const errors = [];
+async function newPage(opts = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, ...opts });
+  const page = await ctx.newPage();
+  // 422 is the expected answer for the private-video case, logged by the browser as a failed request.
+  page.on('console', (m) => { if (m.type() === 'error' && !/status of 422/.test(m.text())) errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: FAKE_YT }));
+  await page.route(/i\.ytimg\.com/, (r) => r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') }));
+  return page;
+}
+const shot = (page, name, full = false) => page.screenshot({ path: `${shots}${name}.png`, fullPage: full });
+let checks = 0;
+const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
+
+// ---- Main flow
+const page = await newPage();
+await page.goto(base);
+await shot(page, '01-home');
+await page.click('#go');
+ok((await page.textContent('#link-error')).includes('Paste a YouTube'), 'empty link error');
+await page.fill('#link', 'instagram.com/reel/abc');
+await page.click('#go');
+ok((await page.textContent('#link-error')).includes('not a YouTube link'), 'wrong link error');
+await shot(page, '02-home-wrong-link');
+await page.fill('#link', 'https://youtu.be/lecture0001?si=share');
+await page.click('#go');
+await page.waitForSelector('#lecture:not([hidden])');
+await page.waitForFunction(() => document.querySelector('#topics-note').textContent.includes('Marking'));
+await page.waitForFunction(() => document.querySelectorAll('.points li').length > 0);
+await shot(page, '03-first-look-arriving');
+ok(await page.isHidden('#cta'), 'no notes button before topics are ready');
+await page.waitForFunction(() => document.querySelectorAll('#topics a').length === 8);
+ok((await page.textContent('#viewers-count')) === 'from 27 comments', 'based-on count');
+ok((await page.locator('.points li').allTextContents()).join('|') === 'Clear explanation of Coulomb’s law|Good for beginners|Audio is low in the first 10 minutes|Superposition part goes too fast', 'pros and cons shown');
+ok(await page.isVisible('#cta'), 'notes button appears with topics');
+await page.waitForTimeout(400);
+ok(await page.isHidden('#tabs'), 'no tabs before notes');
+await shot(page, '04-overview');
+await page.locator('#topics a').nth(3).click();
+await page.waitForFunction(() => window.__seeks.includes(1188));
+await page.waitForSelector('#topics a.playing');
+ok((await page.textContent('#topics a.playing')).includes("Coulomb's law"), 'tapped topic is marked as playing');
+await shot(page, '05-overview-playing', true);
+
+await page.click('#make-notes');
+await page.waitForSelector('#tabs:not([hidden])');
+ok(await page.isVisible('.making'), 'notes in progress shown');
+ok(await page.isHidden('#cta'), 'button gone once notes start');
+await shot(page, '06-notes-making');
+await page.waitForSelector('.note', { timeout: 15000 });
+ok((await page.locator('.notes-sec h2').allTextContents()).join('|') === 'Formulas|Definitions|Likely in the exam', 'note sections');
+ok((await page.locator('#notes-body mark').count()) === 3, 'teacher-stressed highlights');
+await shot(page, '07-notes', true);
+await page.locator('#notes-body .ts').first().click();
+ok((await page.evaluate(() => window.__seeks.at(-1))) === 1188, 'note time link seeks');
+await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; window.__printTitle = document.title; window.__printHtml = document.getElementById('print').innerText; }; });
+await page.click('.notes-top .primary');
+ok((await page.evaluate(() => window.__printed)) === 1, 'PDF opens print');
+ok((await page.evaluate(() => window.__printTitle)).endsWith('- exam notes'), 'PDF file name');
+ok((await page.evaluate(() => window.__printHtml)).includes('F = k·q₁q₂ / r²'), 'PDF has the formulas');
+await page.emulateMedia({ media: 'print' });
+await shot(page, '08-pdf-preview', true);
+await page.emulateMedia({ media: 'screen' });
+
+await page.click('#tab-practice');
+await page.waitForSelector('.opt');
+await shot(page, '09-practice-question', true);
+await page.locator('.opt').nth(2).click();
+ok(await page.isVisible('.opt.wrong'), 'wrong pick marked');
+ok(await page.isVisible('.opt.right'), 'right answer revealed');
+ok((await page.textContent('.explain .verdict')) === 'Not this one.', 'verdict');
+await shot(page, '10-practice-answered', true);
+for (let i = 0; i < 6; i++) {
+  if (i > 0) await page.locator('.opt').first().click();
+  await page.click('.q-wrap .primary');
+}
+ok((await page.textContent('.done-box h2')) === '5 of 6 right.', 'score');
+await shot(page, '11-practice-score', true);
+
+// Reload keeps the lecture (link in the address bar) and reuses results.
+await page.reload();
+await page.waitForSelector('#tabs:not([hidden])');
+ok((await page.locator('#topics a').count()) === 8, 'reload restores the lecture');
+
+// ---- Problems
+const p2 = await newPage();
+await p2.goto(`${base}/#v=privateVid1`);
+await p2.waitForSelector('#problem:not([hidden])');
+ok((await p2.textContent('#problem-text')).includes('private or unlisted'), 'private video message');
+await shot(p2, '12-problem-private');
+await p2.goto(`${base}/#v=fewcomments`);
+await p2.waitForFunction(() => document.querySelector('#viewers-body').textContent.includes('Not enough comments'));
+ok(true, 'few comments message');
+await p2.waitForFunction(() => document.querySelectorAll('#topics a').length > 0);
+await shot(p2, '13-few-comments');
+await p2.goto(`${base}/#v=noEmbedVid1`);
+await p2.waitForSelector('.no-embed');
+ok(true, 'no-embed fallback');
+
+// ---- Desktop look
+const p3 = await newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
+await p3.goto(`${base}/#v=lecture0001`);
+await p3.waitForFunction(() => document.querySelectorAll('#topics a').length === 8);
+await shot(p3, '14-desktop');
+
+await browser.close();
+server.close();
+assert.deepEqual(errors, [], `console errors: ${errors.join('\n')}`);
+console.log(`e2e: ${checks} checks passed, 0 console errors`);
+process.exit(0);

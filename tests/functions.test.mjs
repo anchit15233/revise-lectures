@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { run as lecture } from '../netlify/functions/lecture.mjs';
+import { run as notes } from '../netlify/functions/notes.mjs';
+import { run as status } from '../netlify/functions/status.mjs';
+import { run as work } from '../netlify/functions/work.mjs';
+import { _clearMemory, openStore } from '../netlify/lib/store.mjs';
+import { _resetGeminiState } from '../netlify/lib/gemini.mjs';
+import { makeFetch } from '../verify/mock-upstream.mjs';
+
+const env = { LECTURE_STORE: 'memory', YOUTUBE_API_KEY: 'yt-test-key', GEMINI_API_KEY: 'g', DAILY_LIMIT: '30' };
+const post = (path, body) => new Request(`http://local${path}`, { method: 'POST', body: JSON.stringify(body) });
+
+/** fetch that runs /api/work right away (awaited), like Netlify's background function but synchronous for tests. */
+function harness(opts = {}) {
+  const log = [];
+  const upstream = makeFetch({ ...opts, log });
+  const triggers = [];
+  const fetchImpl = async (url, init) => {
+    if (new URL(String(url)).pathname === '/api/work') {
+      triggers.push(JSON.parse(init.body));
+      await work(new Request(String(url), init), { env: opts.env || env, fetchImpl: upstream });
+      return new Response(null, { status: 202 });
+    }
+    return upstream(url, init);
+  };
+  return { fetchImpl, log, triggers };
+}
+const reset = () => { _clearMemory(); _resetGeminiState(); };
+
+test('full flow: overview first, notes only when asked, results cached', async () => {
+  reset();
+  const h = harness();
+  let res = await lecture(post('/api/lecture', { url: 'https://youtu.be/lecture0001?si=x' }), { env, fetchImpl: h.fetchImpl, ip: '1.1.1.1' });
+  assert.equal(res.status, 200);
+  res = await status(new Request('http://local/api/status?v=lecture0001'), { env });
+  const s = await res.json();
+  assert.equal(s.video.duration, 4360);
+  assert.equal(s.video.channelId, undefined, 'internal ids are not sent to the browser');
+  assert.equal(s.reviews.status, 'done');
+  assert.equal(s.reviews.result.basedOn, 27); // 32 comments - 5 spam
+  assert.deepEqual(s.reviews.result.pros.map((p) => p.text), ['Clear explanation of Coulomb’s law', 'Good for beginners']); // "Funny teacher" had 2
+  assert.equal(s.reviews.result.cons.length, 2);
+  assert.equal(s.topics.result.length, 8);
+  assert.equal(s.topics.result[7].start, 3795);
+  assert.equal(s.notes, null, 'no notes until the student asks');
+  assert.equal(h.log.length, 2, 'two Gemini calls: comments and topics');
+  const topicsReq = h.log.find((b) => b.contents[0].parts[0].file_data);
+  assert.equal(topicsReq.contents[0].parts[0].file_data.file_uri, 'https://www.youtube.com/watch?v=lecture0001');
+  assert.equal(topicsReq.generationConfig.mediaResolution, 'MEDIA_RESOLUTION_LOW');
+
+  res = await notes(post('/api/notes', { v: 'lecture0001' }), { env, fetchImpl: h.fetchImpl, ip: '1.1.1.1' });
+  const n = (await res.json()).notes;
+  assert.equal(n.status, 'done');
+  assert.equal(n.result.practice.length, 6);
+  assert.equal(n.result.formulas[0].time, 1188);
+  assert.equal(n.result.fewQuestions, false);
+  assert.equal(h.log.at(-1).contents[0].parts[0].video_metadata.fps, 0.56); // (300000/4360 - 32)/66 = 0.557
+});
+
+test('opening the same lecture again reuses everything (no new AI calls)', async () => {
+  const h = harness();
+  const res = await lecture(post('/api/lecture', { url: 'lecture0001' }), { env, fetchImpl: h.fetchImpl, ip: '2.2.2.2' });
+  assert.equal(res.status, 200);
+  assert.equal(h.log.length, 0);
+  assert.equal(h.triggers.length, 0);
+});
+
+test('students get a clear reason for videos that cannot be read', async () => {
+  reset();
+  const h = harness();
+  const cases = { 'not a link': 400, 'https://youtu.be/privateVid1': 422, 'https://youtu.be/tooLongVid1': 422, 'https://youtu.be/missingVid1': 404 };
+  for (const [url, code] of Object.entries(cases)) {
+    const res = await lecture(post('/api/lecture', { url }), { env, fetchImpl: h.fetchImpl });
+    assert.equal(res.status, code, url);
+    assert.ok((await res.json()).error.length > 10);
+  }
+  const noKey = await lecture(post('/api/lecture', { url: 'lecture0001' }), { env: { ...env, YOUTUBE_API_KEY: '' }, fetchImpl: h.fetchImpl });
+  assert.equal(noKey.status, 503);
+  assert.match((await noKey.json()).error, /YOUTUBE_API_KEY/);
+});
+
+test('few comments and comments turned off', async () => {
+  reset();
+  const h = harness();
+  for (const [id, kind] of [['fewcomments', 'few'], ['commentsOff', 'off']]) {
+    await lecture(post('/api/lecture', { url: id }), { env, fetchImpl: h.fetchImpl });
+    const s = await (await status(new Request(`http://local/api/status?v=${id}`), { env })).json();
+    assert.equal(s.reviews.result.kind, kind);
+  }
+  assert.equal(h.log.filter((b) => /viewer comments/.test(b.systemInstruction.parts[0].text)).length, 0, 'no AI call when there are too few comments');
+});
+
+test('a Gemini failure becomes a retryable error, and retry works', async () => {
+  reset();
+  let fail = true;
+  const h = harness({ gemini: { topics: () => (fail ? new Response(JSON.stringify({ error: { message: 'overloaded' } }), { status: 503 }) : undefined) } });
+  await lecture(post('/api/lecture', { url: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
+  let s = await (await status(new Request('http://local/api/status?v=lecture0001'), { env })).json();
+  assert.equal(s.topics.status, 'error');
+  assert.match(s.topics.error, /503/);
+  assert.equal(s.reviews.status, 'done', 'one part failing does not break the other');
+  fail = false;
+  await lecture(post('/api/lecture', { url: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
+  s = await (await status(new Request('http://local/api/status?v=lecture0001'), { env })).json();
+  assert.equal(s.topics.status, 'done');
+});
+
+test('notes that break the rules are cleaned before saving', async () => {
+  reset();
+  const h = harness({ gemini: { notes: { formulas: [{ formula: 'X', said: 'abc def', stressed: ['not in line'], time: '99:00:00' }], definitions: [], likely: [],
+    practice: [{ question: 'Q', options: ['a', 'a', 'b', 'c'], answer: 0, time: '1:00' }, { question: 'Q2', options: ['a', 'b', 'c', 'd'], answer: 1, explain: 'e', time: '1:00' }] } } });
+  await lecture(post('/api/lecture', { url: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
+  const n = (await (await notes(post('/api/notes', { v: 'lecture0001' }), { env, fetchImpl: h.fetchImpl })).json()).notes;
+  assert.equal(n.status, 'done');
+  assert.deepEqual(n.result.formulas, []);          // time past the end
+  assert.equal(n.result.practice.length, 1);         // duplicate options dropped
+  assert.equal(n.result.fewQuestions, true);
+});
+
+test('daily limit per visitor counts only new work', async () => {
+  reset();
+  const h = harness();
+  const e2 = { ...env, DAILY_LIMIT: '1' };
+  assert.equal((await lecture(post('/api/lecture', { url: 'lecture0001' }), { env: e2, fetchImpl: h.fetchImpl, ip: '9.9.9.9' })).status, 200);
+  assert.equal((await lecture(post('/api/lecture', { url: 'lecture0001' }), { env: e2, fetchImpl: h.fetchImpl, ip: '9.9.9.9' })).status, 200, 'cached: free');
+  assert.equal((await lecture(post('/api/lecture', { url: 'fewcomments' }), { env: e2, fetchImpl: h.fetchImpl, ip: '9.9.9.9' })).status, 429);
+});
+
+test('work does nothing unless something was queued', async () => {
+  reset();
+  const h = harness();
+  await work(post('/api/work', { id: 'lecture0001', part: 'notes' }), { env, fetchImpl: h.fetchImpl });
+  assert.equal(h.log.length, 0);
+  const store = await openStore(env);
+  assert.equal(await store.get('notes/lecture0001'), null);
+});
