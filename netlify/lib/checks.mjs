@@ -64,7 +64,8 @@ function noteItems(list, headKey, duration, max) {
     const said = clean(it?.said, 500);
     const time = timeIn(it?.time, duration);
     if (!head || time === null) continue;
-    out.push({ head, said, time, stressed: said ? checkHighlights(said, it?.stressed) : [] });
+    const tex = clean(it?.tex, 400).replace(/^\$+|\$+$/g, '').trim();
+    out.push({ head, ...(tex ? { tex } : {}), said, time, stressed: said ? checkHighlights(said, it?.stressed) : [] });
     if (out.length === max) break;
   }
   return out;

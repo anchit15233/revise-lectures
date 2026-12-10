@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 process.env.LECTURE_STORE ||= 'memory';
 const root = fileURLToPath(new URL('../public/', import.meta.url));
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.woff2': 'font/woff2', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const toml = await readFile(new URL('../netlify.toml', import.meta.url), 'utf8');
 const prodHeaders = Object.fromEntries([...toml.matchAll(/^\s{4}([A-Za-z-]+) = "(.*)"$/gm)].map((m) => [m[1], m[2]]));
 

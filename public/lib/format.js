@@ -48,3 +48,29 @@ export function pdfTitle(title) {
   const t = String(title || 'Lecture').replace(/[\\/:*?"<>|#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   return `${t} - exam notes`;
 }
+
+/**
+ * Splits text with LaTeX maths between single dollar signs into pieces:
+ * "so $q = ne$ always" → [{text:"so ", math:false}, {text:"q = ne", math:true}, {text:" always", math:false}].
+ * A dollar sign without a partner, or with nothing between, stays as plain text.
+ */
+export function splitMath(text) {
+  const s = String(text || '');
+  const out = [];
+  let pos = 0;
+  const re = /\$([^$\n]+?)\$/g;
+  let m;
+  while ((m = re.exec(s))) {
+    if (!m[1].trim()) continue;
+    if (m.index > pos) out.push({ text: s.slice(pos, m.index), math: false });
+    out.push({ text: m[1].trim(), math: true });
+    pos = m.index + m[0].length;
+  }
+  if (pos < s.length || !out.length) out.push({ text: s.slice(pos), math: false });
+  return out;
+}
+
+/** Plain-text version of a line with $maths$, for places that can't show typeset maths. */
+export function stripMath(text) {
+  return splitMath(text).map((p) => p.text).join('');
+}
