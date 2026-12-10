@@ -1,5 +1,5 @@
 // Bump a part's version when its instructions change, so lectures read before get redone in the new style.
-export const PROMPT_VERSION = { reviews: 1, topics: 2, notes: 2 };
+export const PROMPT_VERSION = { reviews: 1, topics: 2, notes: 3 };
 
 // What we ask Gemini, and the JSON shape we ask for. The checks in checks.mjs and comments.mjs
 // enforce the important rules again in code, so a bad answer can't reach a student.
@@ -40,14 +40,15 @@ Rules:
 export const reviewsPrompt = (comments) => comments.map((c, i) => `${i + 1}. ${c.text}`).join('\n');
 
 // ---------- Exam notes and practice (Gemini watches the video)
-const noteItem = (headKey, headDesc) => obj({
+const noteItem = (headKey, headDesc, withTex = false) => obj({
   [headKey]: S('string', { description: headDesc }),
+  ...(withTex ? { tex: S('string', { description: 'The same formula in LaTeX, without $ signs, e.g. F = \\frac{k q_1 q_2}{r^2}' }) } : {}),
   said: S('string', { description: 'What the teacher says about it, in simple English, as close to their words as possible (translated if they speak Hindi or Hinglish)' }),
   stressed: arr(S('string'), 'Up to 2 short phrases copied exactly from "said" that the teacher stressed'),
   time: S('string', { description: 'When the teacher says it, M:SS or H:MM:SS' }),
 });
 export const NOTES_SCHEMA = obj({
-  formulas: arr(noteItem('formula', 'The formula exactly as the teacher writes or says it, using Unicode symbols like ε₀ ² ⁻ √ →')),
+  formulas: arr(noteItem('formula', 'The formula exactly as the teacher writes or says it, in plain text with Unicode symbols like ε₀ ² ⁻ √ →', true)),
   definitions: arr(noteItem('term', 'The term or law being defined')),
   likely: arr(noteItem('question', 'A question the teacher says is important or likely in exams, or a type of problem they solve')),
   practice: arr(obj({
@@ -73,6 +74,7 @@ Sections:
 - likely: only questions or problem types the teacher calls important, says come in exams, or solves on the board. Put the teacher's reason in "said".
 - practice: 5 to 10 multiple-choice questions that test only what was taught here, each with exactly 4 options and one correct answer. Prefer the kinds of problems the teacher solved. Numbers in options must follow from the teacher's own method. Explain the answer the way the teacher would.
 Questions, options and explanations are also in English.
+Maths: everywhere except the plain "formula" field, write maths as LaTeX between single dollar signs, e.g. $q = ne$, $9 \\times 10^{9}$, $\\frac{1}{4\\pi\\varepsilon_0}$. Plain words stay outside the dollar signs. In "tex", give the whole formula in LaTeX without dollar signs.
 Every item needs the time in the video where the teacher covers it.`;
 
 export const durationText = (s) => {

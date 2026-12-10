@@ -54,6 +54,7 @@ test('full flow: overview first, notes only when asked, results cached', async (
   assert.equal(n.status, 'done');
   assert.equal(n.result.practice.length, 6);
   assert.equal(n.result.formulas[0].time, 1188);
+  assert.equal(n.result.formulas[0].tex, 'F = \\frac{k\\,q_1 q_2}{r^2}');
   assert.equal(n.result.fewQuestions, false);
   assert.equal(h.log.at(-1).contents[0].parts[0].video_metadata.fps, 0.56); // (300000/4360 - 32)/66 = 0.557
 });
@@ -158,5 +159,5 @@ test('lectures read with older instructions get fresh topics and notes; viewer p
   assert.match(h.log.at(-1).systemInstruction.parts[0].text, /in English/);
   await notes(post('/api/notes', { v: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
   assert.match(h.log.at(-1).systemInstruction.parts[0].text, /even when the teacher speaks Hindi or Hinglish/);
-  assert.equal((await store.get('notes/lecture0001')).v, 2);
+  assert.equal((await store.get('notes/lecture0001')).v, 3);
 });

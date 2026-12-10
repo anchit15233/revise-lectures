@@ -78,7 +78,11 @@ ok(await page.isHidden('#cta'), 'button gone once notes start');
 await shot(page, '06-notes-making');
 await page.waitForSelector('.note', { timeout: 15000 });
 ok((await page.locator('.notes-sec h2').allTextContents()).join('|') === 'Formulas|Definitions|Likely in the exam', 'note sections');
-ok((await page.locator('#notes-body mark').count()) === 3, 'teacher-stressed highlights');
+ok((await page.locator('#notes-body mark').count()) === 7, 'teacher-stressed highlights');
+await page.waitForSelector('#notes-body .formula .katex-display');
+ok((await page.locator('#notes-body .formula .katex-display').count()) === 4, 'formulas typeset');
+ok((await page.locator('#notes-body .math.raw').count()) === 0, 'no maths fell back to plain text');
+ok((await page.locator('#notes-body p .katex').count()) >= 5, 'inline maths typeset');
 await shot(page, '07-notes', true);
 await page.locator('#notes-body .ts').first().click();
 ok((await page.evaluate(() => window.__seeks.at(-1))) === 1188, 'note time link seeks');
@@ -86,9 +90,9 @@ await page.evaluate(() => { window.__printed = 0; window.print = () => { window.
 await page.click('.notes-top .primary');
 ok((await page.evaluate(() => window.__printed)) === 1, 'PDF opens print');
 ok((await page.evaluate(() => window.__printTitle)).endsWith('- exam notes'), 'PDF file name');
-ok((await page.evaluate(() => window.__printHtml)).includes('F = k·q₁q₂ / r²'), 'PDF has the formulas');
+ok((await page.locator('#print .formula .katex-display').count()) === 4, 'PDF has the typeset formulas');
 await page.emulateMedia({ media: 'print' });
-await shot(page, '08-pdf-preview', true);
+await page.pdf({ path: new URL('../docs/sample-notes.pdf', import.meta.url).pathname, format: 'A4', preferCSSPageSize: true, printBackground: true });
 await page.emulateMedia({ media: 'screen' });
 
 await page.click('#tab-practice');

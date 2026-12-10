@@ -64,15 +64,24 @@ export const DEFAULT_ANSWERS = {
   ] },
   notes: {
     formulas: [
-      { formula: 'F = k·q₁q₂ / r²', said: 'k is 1/4πε₀, 9 × 10⁹. Force acts along the line joining the two charges.', stressed: ['along the line joining the two charges'], time: '19:48' },
-      { formula: 'E = F / q₀', said: 'Test charge must be small enough not to disturb the source charge.', stressed: ['small enough not to disturb'], time: '51:30' },
+      { formula: 'F = k q₁q₂ / r²', tex: 'F = \\frac{k\\,q_1 q_2}{r^2}', said: 'Here $k = \\frac{1}{4\\pi\\varepsilon_0} = 9 \\times 10^{9}\\ \\text{N m}^2\\text{C}^{-2}$. The force acts along the line joining the two charges.', stressed: ['along the line joining the two charges'], time: '19:48' },
+      { formula: 'F₁₂ = (k q₁q₂ / r²) r̂₂₁', tex: '\\vec{F}_{12} = \\frac{k\\,q_1 q_2}{r^2}\\,\\hat{r}_{21}', said: 'Take the unit vector from the charge that applies the force to the charge that feels it.', stressed: ['from the charge that applies the force'], time: '31:22' },
+      { formula: 'E = F / q₀', tex: '\\vec{E} = \\frac{\\vec{F}}{q_0}', said: 'The test charge $q_0$ must be small enough not to disturb the source charge.', stressed: ['small enough not to disturb'], time: '51:30' },
+      { formula: 'r₁/r₂ = √(q₁/q₂)', tex: '\\frac{r_1}{r_2} = \\sqrt{\\frac{q_1}{q_2}}', said: 'For a third charge to feel zero net force between two like charges, use this ratio of distances.', stressed: [], time: '1:03:15' },
     ],
-    definitions: [{ term: 'Quantisation of charge', said: 'Charge comes in whole packets of e: q = ne. Never 1.5e.', stressed: ['Never 1.5e'], time: '12:10' }],
-    likely: [{ question: 'Where does a third charge feel zero net force between two like charges?', said: 'This comes every year in some form.', stressed: [], time: '1:03:15' }],
+    definitions: [
+      { term: 'Quantisation of charge', said: 'Charge always comes in whole packets of $e$: $q = ne$, where $n$ is an integer. Never $1.5e$.', stressed: ['whole packets'], time: '12:10' },
+      { term: 'Conservation of charge', said: 'The total charge of an isolated system never changes. Charge only moves from one body to another.', stressed: ['never changes'], time: '15:40' },
+      { term: 'Superposition principle', said: 'The force on one charge is the vector sum of the forces from each other charge acting alone.', stressed: ['vector sum'], time: '40:05' },
+    ],
+    likely: [
+      { question: 'Where does a third charge feel zero net force between two like charges?', said: 'This comes every year in some form.', stressed: ['every year'], time: '1:03:15' },
+      { question: 'Why can a charge never be $1.6 \\times 10^{-20}$ C?', said: 'One-mark question: it is smaller than $e$, so it breaks quantisation.', stressed: [], time: '14:02' },
+    ],
     practice: Array.from({ length: 6 }, (_, i) => ({
-      question: i === 0 ? 'Two charges +2 μC and +8 μC are 3 m apart. Where should a third charge go so the net force on it is zero?' : `Practice question ${i + 1} from the lecture?`,
-      options: i === 0 ? ['1 m from the +2 μC charge', '1.5 m from either charge', '2 m from the +2 μC charge', 'Beyond the +8 μC charge'] : ['one', 'two', 'three', 'four'],
-      answer: 0, explain: 'Forces balance when r₁/r₂ = √(q₁/q₂) = 1/2.', time: '1:03:15',
+      question: i === 0 ? 'Two charges $+2\\,\\mu C$ and $+8\\,\\mu C$ are 3 m apart. Where should a third charge go so the net force on it is zero?' : `Practice question ${i + 1} from the lecture?`,
+      options: i === 0 ? ['1 m from the $+2\\,\\mu C$ charge', '1.5 m from either charge', '2 m from the $+2\\,\\mu C$ charge', 'Beyond the $+8\\,\\mu C$ charge'] : ['one', 'two', 'three', 'four'],
+      answer: 0, explain: 'Forces balance when $\\frac{r_1}{r_2} = \\sqrt{\\frac{q_1}{q_2}} = \\frac{1}{2}$, so 3 m splits into 1 m and 2 m.', time: '1:03:15',
     })),
   },
 };

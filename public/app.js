@@ -1,5 +1,27 @@
 import { parseVideoId, formatClock, currentTopicIndex } from './lib/time.js';
-import { splitHighlights, basedOnText, scoreText, pdfTitle } from './lib/format.js';
+import { splitHighlights, basedOnText, scoreText, pdfTitle, splitMath } from './lib/format.js';
+
+// Maths typesetting (KaTeX, served from /vendor). Loaded only when notes or practice are shown.
+let K = null;
+let kLoading = null;
+function needKatex() {
+  if (K || kLoading) return;
+  kLoading = import('/vendor/katex/katex.mjs').then((m) => { K = m.default; S.renderedNotes = ''; S.renderedPractice = ''; if (S.data?.notes) renderNotesState(); })
+    .catch(() => { kLoading = null; });
+}
+/** One piece of maths as typeset HTML; falls back to the plain LaTeX text if KaTeX can't read it. */
+function mathNode(tex, display = false) {
+  const span = el('span', { class: display ? 'math display' : 'math' });
+  if (!K) { span.textContent = tex; return span; }
+  try { span.innerHTML = K.renderToString(tex, { displayMode: display, throwOnError: true, strict: 'ignore', trust: false, maxSize: 20, maxExpand: 200 }); }
+  catch { span.textContent = tex; span.classList.add('raw'); }
+  return span;
+}
+/** A line with $maths$ and teacher-stressed phrases: typeset maths, highlighted phrases, plain text. */
+function rich(text, stressed = []) {
+  return splitMath(text).flatMap((p) => (p.math ? [mathNode(p.text)]
+    : splitHighlights(p.text, stressed).map((h) => (h.mark ? el('mark', { text: h.text }) : h.text))));
+}
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -258,6 +280,7 @@ function renderNotesState() {
   $('cta').hidden = started || !topicsReady;
   if (!$('cta').hidden) { $('make-notes').disabled = false; $('cta').querySelector('.meta').textContent = 'When you’re ready. Takes a few minutes.'; }
   if (!started) { selectTab('overview', true); return; }
+  if (n.status === 'done') needKatex();
   renderNotes(n);
   renderPractice(n);
 }
@@ -284,7 +307,10 @@ function making(r) {
 function alertInline(msg) { $('notes-body').prepend(el('p', { class: 'field-error', text: msg })); }
 
 function line(said, stressed) {
-  return el('p', {}, splitHighlights(said, stressed).map((p) => (p.mark ? el('mark', { text: p.text }) : p.text)));
+  return el('p', {}, rich(said, stressed));
+}
+function formulaBox(it) {
+  return el('div', { class: 'formula' }, it.tex ? mathNode(it.tex, true) : rich(it.head));
 }
 
 function renderNotes(r) {
@@ -296,7 +322,7 @@ function renderNotes(r) {
   const n = r.result;
   const sec = (title, items, kind) => items.length ? el('section', { class: 'notes-sec' }, el('h2', { text: title }),
     items.map((it) => el('div', { class: 'note' },
-      kind === 'formula' ? el('div', { class: 'formula', text: it.head }) : el('div', { class: 'head', text: it.head }),
+      kind === 'formula' ? formulaBox(it) : el('div', { class: 'head' }, rich(it.head)),
       it.said ? line(it.said, it.stressed) : null,
       timeLink(it.time)))) : null;
   const anyMarks = [...n.formulas, ...n.definitions, ...n.likely].some((it) => it.stressed?.length);
@@ -325,14 +351,22 @@ function downloadIcon() {
 function savePdf() {
   const n = S.data.notes.result;
   const v = S.data.video;
-  const sec = (title, items, kind) => items.length ? [el('h2', { text: title }), ...items.map((it) => el('div', { class: 'item' },
-    kind === 'formula' ? el('div', { class: 'formula', text: it.head }) : el('div', { class: 'head', text: it.head }),
-    it.said ? line(it.said, it.stressed) : null,
-    el('div', { class: 'at', text: `Lecture time ${formatClock(it.time)}` })))] : [];
+  const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const at = (t) => el('span', { class: 'at', text: formatClock(t) });
+  const sec = (title, items, kind) => (items.length ? [el('section', { class: 'p-sec' },
+    el('h2', {}, title, el('span', { class: 'count', text: String(items.length) })),
+    ...items.map((it, i) => el('div', { class: `item ${kind}` },
+      kind === 'formula' ? el('div', { class: 'f-row' }, formulaBox(it), at(it.time))
+        : el('div', { class: 'h-row' }, el('div', { class: 'head' }, kind === 'q' ? el('span', { class: 'qn', text: `Q${i + 1}` }) : null, rich(it.head)), at(it.time)),
+      it.said ? line(it.said, it.stressed) : null)))] : []);
   $('print').replaceChildren(
-    el('h1', { text: v.title }),
-    el('p', { class: 'src', text: `${v.channel ? `${v.channel} · ` : ''}youtube.com/watch?v=${v.id} · Notes use only what this lecture teaches.` }),
-    ...sec('Formulas', n.formulas, 'formula'), ...sec('Definitions', n.definitions, 'def'), ...sec('Likely in the exam', n.likely, 'q'));
+    el('header', { class: 'p-head' },
+      el('div', { class: 'kicker' }, el('span', { class: 'brand', text: 'Studly' }), el('span', { text: 'Exam notes' })),
+      el('h1', { text: v.title }),
+      el('p', { class: 'src', text: [v.channel, formatClock(v.duration), today].filter(Boolean).join('  ·  ') }),
+      el('p', { class: 'rule-note', text: 'Only what this lecture teaches, in simple English. Times show where to rewatch each point. Highlights are what the teacher stressed.' })),
+    ...sec('Formulas', n.formulas, 'formula'), ...sec('Definitions', n.definitions, 'def'), ...sec('Likely in the exam', n.likely, 'q'),
+    el('footer', { class: 'p-foot', text: `youtube.com/watch?v=${v.id}` }));
   const old = document.title;
   document.title = pdfTitle(v.title);
   const restore = () => { document.title = old; window.removeEventListener('afterprint', restore); };
@@ -357,7 +391,7 @@ function renderPractice(r) {
       el('h2', { text: scoreText(right, qs.length) }),
       el('p', { class: 'quiet', text: right === qs.length ? 'You’ve got this lecture.' : 'Tap a wrong one’s time link to rewatch that part.' }),
       el('ol', { class: 'points', style: 'gap:12px' }, qs.map((q, i) => el('li', { 'data-sign': P.picked[i] === q.answer ? '✓' : '×' },
-        el('span', {}, `${q.question} `, timeLink(q.time))))),
+        el('span', {}, rich(q.question), ' ', timeLink(q.time))))),
       el('button', { type: 'button', class: 'primary', onclick: () => { S.practice = { i: 0, picked: [], done: false }; renderPractice(r); }, text: 'Try again' })));
     return;
   }
@@ -368,17 +402,17 @@ function renderPractice(r) {
     let cls = 'opt';
     if (answered) cls += k === q.answer ? ' right' : k === picked ? ' wrong' : ' dim';
     return el('button', { type: 'button', class: cls, disabled: answered, onclick: () => { P.picked[P.i] = k; renderPractice(r); } },
-      el('span', { class: 'badge', text: 'ABCD'[k] }), el('span', { text: o }));
+      el('span', { class: 'badge', text: 'ABCD'[k] }), el('span', {}, rich(o)));
   });
   const last = P.i === qs.length - 1;
   body.replaceChildren(el('div', { class: 'q-wrap' },
     el('div', { class: 'q-top' }, el('span', { class: 'count', text: `Question ${P.i + 1} of ${qs.length}` }), el('span', { class: 'meta', text: P.i ? `${right} right so far` : '' })),
     el('div', { class: 'progress' }, el('div', { style: `width:${((P.i + (answered ? 1 : 0)) / qs.length) * 100}%` })),
-    el('p', { class: 'q-text', text: q.question }),
+    el('p', { class: 'q-text' }, rich(q.question)),
     el('div', { class: 'options' }, opts),
     answered ? el('div', { class: 'explain' },
       el('span', { class: `verdict ${picked === q.answer ? 'ok' : 'no'}`, text: picked === q.answer ? 'Right.' : 'Not this one.' }),
-      el('p', { text: `The answer is ${'ABCD'[q.answer]}. ${q.explain}` }),
+      el('p', {}, `The answer is ${'ABCD'[q.answer]}. `, rich(q.explain)),
       timeLink(q.time, `Watch the teacher explain it at ${formatClock(q.time)}`)) : null,
     answered ? el('button', { type: 'button', class: 'primary', onclick: () => { if (last) P.done = true; else P.i += 1; renderPractice(r); window.scrollTo({ top: 0, behavior: 'smooth' }); }, text: last ? 'See my score' : 'Next question' }) : null,
   ));

@@ -88,7 +88,11 @@ label{font-size:14px;font-weight:600}
 .notes-sec{padding-top:24px}
 .note{padding:16px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
 .note .head{font-size:16px;font-weight:600;line-height:1.4}
-.note .formula{font-family:var(--sans);font-weight:500;font-size:17px;background:var(--formula);border-radius:8px;padding:10px 12px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+.note .formula{font-family:var(--sans);font-weight:500;font-size:17px;background:var(--formula);border-radius:10px;padding:12px 14px;overflow-x:auto;text-align:center}
+.formula .katex-display{margin:0}
+.formula .katex{font-size:1.15em}
+.math .katex{font-size:1.06em}
+.math.raw{font-family:var(--mono);font-size:.92em}
 .note p{margin:0;font-size:15px;line-height:1.55;color:var(--body)}
 mark{background:var(--mark);color:inherit;padding:0 2px;border-radius:2px}
 .ts{font-family:var(--mono);font-size:13px;color:var(--ink);text-decoration:underline;text-decoration-color:#B8B2A4;text-underline-offset:3px;align-self:flex-start;padding:6px 0;margin:-6px 0;background:none;border:0;cursor:pointer}
@@ -130,20 +134,35 @@ mark{background:var(--mark);color:inherit;padding:0 2px;border-radius:2px}
 @media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
 @media (min-width:561px){ .tabs{top:315px} }
 
-/* Print: only the notes */
+/* Print: only the notes, laid out as a clean A4 handout */
 #print{display:none}
 @media print{
-  @page{margin:16mm 14mm}
+  @page{size:A4;margin:18mm 16mm 20mm;
+    @bottom-left{content:"Studly · exam notes";font:8.5pt 'IBM Plex Sans',sans-serif;color:#8a857b}
+    @bottom-right{content:"Page " counter(page) " of " counter(pages);font:8.5pt 'IBM Plex Sans',sans-serif;color:#8a857b}}
+  html,body{background:#fff}
   #app{display:none !important}
-  #print{display:block;font-family:var(--sans);color:#000}
-  #print h1{font-family:var(--serif);font-size:20pt;margin:0 0 4pt}
-  #print .src{font-size:9.5pt;color:#444;margin:0 0 14pt}
-  #print h2{font-family:var(--serif);font-size:14pt;margin:16pt 0 6pt;border-bottom:1px solid #999;padding-bottom:3pt}
-  #print .item{break-inside:avoid;margin:0 0 9pt}
-  #print .head{font-weight:600;font-size:11.5pt}
-  #print .formula{font-family:var(--sans);font-weight:500;font-size:11.5pt;background:#f2f2f2;padding:4pt 6pt;border-radius:3pt;display:inline-block}
-  #print p{margin:2pt 0 0;font-size:10.5pt;line-height:1.45}
-  #print .at{font-family:var(--mono);font-size:9pt;color:#555}
-  #print mark{background:#ffe680;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print{display:block;font-family:var(--sans);color:#1a1a1a;font-size:10.5pt;line-height:1.5}
+  #print .p-head{border-bottom:1.5pt solid #1a1a1a;padding-bottom:10pt;margin-bottom:6pt}
+  #print .kicker{display:flex;gap:8pt;align-items:baseline;font-size:8.5pt;letter-spacing:.12em;text-transform:uppercase;color:#5e5b55;margin-bottom:6pt}
+  #print .brand{font-family:var(--serif);font-weight:600;letter-spacing:0;text-transform:none;font-size:11pt;color:#1a1a1a;
+    background:linear-gradient(transparent 58%,#fbe38e 58%,#fbe38e 92%,transparent 92%);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print h1{font-family:var(--serif);font-weight:500;font-size:21pt;line-height:1.15;letter-spacing:-.2pt;margin:0 0 5pt}
+  #print .src{font-size:9.5pt;color:#5e5b55;margin:0}
+  #print .rule-note{font-size:8.5pt;color:#5e5b55;margin:6pt 0 0}
+  #print .p-sec{margin-top:14pt}
+  #print h2{font-family:var(--serif);font-weight:500;font-size:14pt;margin:0 0 4pt;padding-bottom:3pt;border-bottom:.6pt solid #c9c3b6;display:flex;align-items:baseline;gap:6pt;break-after:avoid}
+  #print h2 .count{font-family:var(--mono);font-size:8.5pt;color:#8a857b}
+  #print .item{break-inside:avoid;padding:7pt 0;border-bottom:.4pt solid #e6e1d6}
+  #print .item:last-child{border-bottom:0}
+  #print .f-row,#print .h-row{display:flex;align-items:flex-start;gap:10pt}
+  #print .formula{flex:1;background:#f6f3ec;border-radius:5pt;padding:7pt 10pt;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print .formula .katex{font-size:1.18em}
+  #print .head{flex:1;font-weight:600;font-size:11pt}
+  #print .qn{font-family:var(--mono);font-weight:500;font-size:9pt;color:#5e5b55;margin-right:6pt}
+  #print p{margin:4pt 0 0;color:#2e2c28}
+  #print .at{font-family:var(--mono);font-size:8.5pt;color:#8a857b;padding-top:2pt;flex-shrink:0}
+  #print mark{background:#fdeeb0;padding:0 1.5pt;border-radius:2pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print .p-foot{margin-top:16pt;font-family:var(--mono);font-size:8pt;color:#8a857b}
   * {animation:none !important}
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkTopics, checkHighlights, checkQuestion, checkNotes, framesPerSecond, timeIn } from '../netlify/lib/checks.mjs';
-import { splitHighlights, scoreText, pdfTitle, basedOnText } from '../public/lib/format.js';
+import { splitHighlights, scoreText, pdfTitle, basedOnText, splitMath, stripMath } from '../public/lib/format.js';
 
 test('timeIn rejects times past the end', () => {
   assert.equal(timeIn('1:00', 100), 60);
@@ -68,4 +68,19 @@ test('format helpers', () => {
   assert.equal(scoreText(5, 8), '5 of 8 right.');
   assert.equal(pdfTitle('Electric Field | Class 12: JEE'), 'Electric Field Class 12 JEE - exam notes');
   assert.equal(basedOnText(1), 'from 1 comment');
+});
+
+test('splitMath finds $…$ maths and leaves the rest as text', () => {
+  assert.deepEqual(splitMath('so $q = ne$ always'), [{ text: 'so ', math: false }, { text: 'q = ne', math: true }, { text: ' always', math: false }]);
+  assert.deepEqual(splitMath('$x$'), [{ text: 'x', math: true }]);
+  assert.deepEqual(splitMath('no maths'), [{ text: 'no maths', math: false }]);
+  assert.deepEqual(splitMath('a $ $ b'), [{ text: 'a $ $ b', math: false }]);   // nothing inside
+  assert.deepEqual(splitMath('costs $5'), [{ text: 'costs $5', math: false }]);   // no partner
+  assert.equal(stripMath('Never $1.5e$.'), 'Never 1.5e.');
+});
+
+test('formula LaTeX is kept, with stray dollar signs removed', () => {
+  const n = checkNotes({ formulas: [{ formula: 'E = F/q0', tex: '$\\vec{E} = \\frac{F}{q_0}$', said: 'x', time: '0:10' }, { formula: 'a = b', said: 'y', time: '0:20' }] }, 100);
+  assert.equal(n.formulas[0].tex, '\\vec{E} = \\frac{F}{q_0}');
+  assert.equal(n.formulas[1].tex, undefined);
 });
