@@ -58,5 +58,5 @@ export function start({ port = Number(process.env.PORT) || 8888, fetchImpl = fet
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  start().then((s) => console.log(`Revise dev server on http://localhost:${s.address().port}`));
+  start().then((s) => console.log(`Studly dev server on http://localhost:${s.address().port}`));
 }

@@ -40,7 +40,7 @@ function showProblem(message, title = 'We couldn’t open this lecture') {
   $('problem-title').textContent = title;
   $('problem-text').textContent = message;
   show('problem');
-  document.title = 'Revise';
+  document.title = 'Studly';
 }
 
 // ---------- Home
@@ -72,7 +72,7 @@ for (const a of [$('back'), $('problem-back')]) a.addEventListener('click', (e) 
 // ---------- Routing
 function route() {
   const m = location.hash.match(/v=([A-Za-z0-9_-]{11})/);
-  if (!m) { resetLecture(); show('home'); document.title = 'Revise: exam notes from YouTube lectures'; input.focus({ preventScroll: true }); return; }
+  if (!m) { resetLecture(); show('home'); document.title = 'Studly: exam notes from YouTube lectures'; input.focus({ preventScroll: true }); return; }
   openLecture(m[1]);
 }
 window.addEventListener('hashchange', route);
@@ -108,7 +108,7 @@ function apply(data) {
   const v = data.video;
   $('v-title').textContent = v.title;
   $('v-meta').textContent = [v.channel, formatClock(v.duration)].filter(Boolean).join(' · ');
-  document.title = `${v.title} · Revise`;
+  document.title = `${v.title} · Studly`;
   setupPlayer(v);
   renderViewers(data.reviews);
   renderTopics(data.topics);
