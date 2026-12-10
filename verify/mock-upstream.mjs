@@ -40,7 +40,8 @@ export function makeFetch({ gemini = {}, log = [] } = {}) {
       log.push(body);
       const sys = body.systemInstruction.parts[0].text;
       const kind = /viewer comments/.test(sys) ? 'reviews' : /exam revision notes/.test(sys) ? 'notes' : 'topics';
-      const answer = (typeof gemini[kind] === 'function' ? gemini[kind](body) : gemini[kind]) ?? DEFAULT_ANSWERS[kind];
+      const model = decodeURIComponent(u.pathname.split('/models/')[1] || '').split(':')[0];
+      const answer = (typeof gemini[kind] === 'function' ? gemini[kind](body, model) : gemini[kind]) ?? DEFAULT_ANSWERS[kind];
       if (answer instanceof Response) return answer;
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] }, finishReason: 'STOP' }] });
     }

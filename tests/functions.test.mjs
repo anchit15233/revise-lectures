@@ -8,7 +8,7 @@ import { _clearMemory, openStore } from '../netlify/lib/store.mjs';
 import { _resetGeminiState } from '../netlify/lib/gemini.mjs';
 import { makeFetch } from '../verify/mock-upstream.mjs';
 
-const env = { LECTURE_STORE: 'memory', YOUTUBE_API_KEY: 'yt-test-key', GEMINI_API_KEY: 'g', DAILY_LIMIT: '30' };
+const env = { LECTURE_STORE: 'memory', YOUTUBE_API_KEY: 'yt-test-key', GEMINI_API_KEY: 'g', DAILY_LIMIT: '30', GEMINI_BACKOFF_MS: '0,1,1,1' };
 const post = (path, body) => new Request(`http://local${path}`, { method: 'POST', body: JSON.stringify(body) });
 
 /** fetch that runs /api/work right away (awaited), like Netlify's background function but synchronous for tests. */
@@ -91,14 +91,14 @@ test('few comments and comments turned off', async () => {
   assert.equal(h.log.filter((b) => /viewer comments/.test(b.systemInstruction.parts[0].text)).length, 0, 'no AI call when there are too few comments');
 });
 
-test('a Gemini failure becomes a retryable error, and retry works', async () => {
+test('a Gemini failure becomes a friendly, retryable error, and retry works', async () => {
   reset();
   let fail = true;
   const h = harness({ gemini: { topics: () => (fail ? new Response(JSON.stringify({ error: { message: 'overloaded' } }), { status: 503 }) : undefined) } });
   await lecture(post('/api/lecture', { url: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
   let s = await (await status(new Request('http://local/api/status?v=lecture0001'), { env })).json();
   assert.equal(s.topics.status, 'error');
-  assert.match(s.topics.error, /503/);
+  assert.equal(s.topics.error, 'Gemini is very busy right now. Please try again in a few minutes.');
   assert.equal(s.reviews.status, 'done', 'one part failing does not break the other');
   fail = false;
   await lecture(post('/api/lecture', { url: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
