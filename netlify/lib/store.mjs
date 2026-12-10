@@ -31,9 +31,15 @@ export function _clearMemory() { memory.clear(); }
 export const STALE_MS = 16 * 60_000;
 export const QUEUED_STALE_MS = 2 * 60_000; // the background function never picked it up
 
-/** True when a part (reviews, topics or notes) should be started again: never started, failed or died. */
-export function needsStart(rec, now = Date.now()) {
+/** A finished result made with older instructions than `version` (records before versions count as 1). */
+export function isOutdated(rec, version = 1) {
+  return !!rec && rec.status === 'done' && (rec.v || 1) !== version;
+}
+
+/** True when a part (reviews, topics or notes) should be started: never started, failed, died, or outdated. */
+export function needsStart(rec, now = Date.now(), version = 1) {
   if (!rec) return true;
+  if (isOutdated(rec, version)) return true;
   if (rec.status === 'error') return true;
   if (rec.status === 'queued' && now - (rec.at || 0) > QUEUED_STALE_MS) return true;
   if (rec.status === 'running' && now - (rec.at || 0) > STALE_MS) return true;

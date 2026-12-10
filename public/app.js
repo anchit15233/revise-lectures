@@ -304,7 +304,7 @@ function renderNotes(r) {
     el('div', { class: 'notes-top' },
       el('button', { type: 'button', class: 'primary', onclick: savePdf },
         el('span', { 'aria-hidden': 'true', class: 'dl' }), 'Download as PDF'),
-      el('p', { text: `Only what this lecture teaches, in the teacher’s own words.${anyMarks ? ' Highlights are what the teacher stressed.' : ''}` })),
+      el('p', { text: `Only what this lecture teaches, in simple English, close to the teacher’s words.${anyMarks ? ' Highlights are what the teacher stressed.' : ''}` })),
     sec('Formulas', n.formulas, 'formula'),
     sec('Definitions', n.definitions, 'def'),
     sec('Likely in the exam', n.likely, 'q'),
