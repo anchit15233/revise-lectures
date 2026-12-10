@@ -39,7 +39,7 @@ export function makeFetch({ gemini = {}, log = [] } = {}) {
       const body = JSON.parse(init.body);
       log.push(body);
       const sys = body.systemInstruction.parts[0].text;
-      const kind = /viewer comments/.test(sys) ? 'reviews' : /exam revision notes/.test(sys) ? 'notes' : 'topics';
+      const kind = /viewer comments/.test(sys) ? 'reviews' : /complete study notes/.test(sys) ? 'notes' : 'topics';
       const model = decodeURIComponent(u.pathname.split('/models/')[1] || '').split(':')[0];
       const answer = (typeof gemini[kind] === 'function' ? gemini[kind](body, model) : gemini[kind]) ?? DEFAULT_ANSWERS[kind];
       if (answer instanceof Response) return answer;
@@ -63,20 +63,59 @@ export const DEFAULT_ANSWERS = {
     { start: '51:30', title: 'Electric field and field lines' }, { start: '1:03:15', title: 'Solved JEE problem: three charges on a triangle' },
   ] },
   notes: {
-    formulas: [
-      { formula: 'F = k q₁q₂ / r²', tex: 'F = \\frac{k\\,q_1 q_2}{r^2}', said: 'Here $k = \\frac{1}{4\\pi\\varepsilon_0} = 9 \\times 10^{9}\\ \\text{N m}^2\\text{C}^{-2}$. The force acts along the line joining the two charges.', stressed: ['along the line joining the two charges'], time: '19:48' },
-      { formula: 'F₁₂ = (k q₁q₂ / r²) r̂₂₁', tex: '\\vec{F}_{12} = \\frac{k\\,q_1 q_2}{r^2}\\,\\hat{r}_{21}', said: 'Take the unit vector from the charge that applies the force to the charge that feels it.', stressed: ['from the charge that applies the force'], time: '31:22' },
-      { formula: 'E = F / q₀', tex: '\\vec{E} = \\frac{\\vec{F}}{q_0}', said: 'The test charge $q_0$ must be small enough not to disturb the source charge.', stressed: ['small enough not to disturb'], time: '51:30' },
-      { formula: 'r₁/r₂ = √(q₁/q₂)', tex: '\\frac{r_1}{r_2} = \\sqrt{\\frac{q_1}{q_2}}', said: 'For a third charge to feel zero net force between two like charges, use this ratio of distances.', stressed: [], time: '1:03:15' },
-    ],
-    definitions: [
-      { term: 'Quantisation of charge', said: 'Charge always comes in whole packets of $e$: $q = ne$, where $n$ is an integer. Never $1.5e$.', stressed: ['whole packets'], time: '12:10' },
-      { term: 'Conservation of charge', said: 'The total charge of an isolated system never changes. Charge only moves from one body to another.', stressed: ['never changes'], time: '15:40' },
-      { term: 'Superposition principle', said: 'The force on one charge is the vector sum of the forces from each other charge acting alone.', stressed: ['vector sum'], time: '40:05' },
+    sections: [
+      { title: 'Electric charge and its properties', time: '4:35',
+        points: [
+          'The teacher starts from everyday experience: rub a plastic comb on dry hair and it picks up small bits of paper. That pull comes from electric charge.',
+          '- **Two kinds of charge:** rubbing moves electrons from one body to the other. The body that gains electrons becomes negative, the one that loses them becomes positive.',
+          '- **Like and unlike charges:** like charges repel and unlike charges attract. The teacher says this rule is the base of the whole chapter.',
+          '- **Charge is a scalar:** it has only size and sign, no direction, so charges simply add as numbers with their signs.',
+        ],
+        stressed: ['base of the whole chapter'],
+        definitions: [{ term: 'Electric charge', meaning: 'The property of matter because of which it feels a force in an electric or magnetic field. Its SI unit is the coulomb (C).', time: '6:20' }],
+        formulas: [], examples: [],
+        tips: [{ text: 'Students often think the positive body gained protons. Only electrons move when we rub two bodies.', time: '8:45' }] },
+      { title: 'Quantisation and conservation of charge', time: '12:10',
+        points: [
+          'Next the teacher shows that charge does not come in any amount we like. It comes in fixed packets.',
+          '## Quantisation',
+          '- **Packets of e:** every charge is a whole number times the charge of one electron, $e = 1.6 \\times 10^{-19}$ C.',
+          '- **Why it matters:** a charge like $1.5e$ or $1.6 \\times 10^{-20}$ C can never exist, because it is not a whole number of packets.',
+          '## Conservation',
+          '- **Isolated system:** the total charge never changes. When we rub a comb, the charge only moves from the hair to the comb; none is made or destroyed.',
+        ],
+        stressed: ['fixed packets', 'none is made or destroyed'],
+        definitions: [
+          { term: 'Quantisation of charge', meaning: 'Charge always comes in whole packets of $e$, so $q = ne$ where $n$ is an integer.', time: '12:40' },
+          { term: 'Conservation of charge', meaning: 'The total charge of an isolated system stays the same.', time: '15:40' },
+        ],
+        formulas: [{ formula: 'q = ne', tex: 'q = ne', symbols: [{ symbol: 'q', meaning: 'total charge on the body' }, { symbol: 'n', meaning: 'a whole number (positive or negative)' }, { symbol: 'e', meaning: 'charge of one electron, $1.6 \\times 10^{-19}$ C' }], use: 'Use it to find how many electrons were added or removed.', time: '13:05' }],
+        examples: [{ problem: 'How many electrons must be removed from a body to give it a charge of $+3.2\\ \\mu C$?', steps: ['Write $q = ne$, so $n = \\frac{q}{e}$.', 'Put in the values: $n = \\frac{3.2 \\times 10^{-6}}{1.6 \\times 10^{-19}}$.', 'So $n = 2 \\times 10^{13}$ electrons.'], answer: '$2 \\times 10^{13}$ electrons removed', time: '16:30' }],
+        tips: [] },
+      { title: "Coulomb's law", time: '19:48',
+        points: [
+          "Coulomb's law tells us how strong the force between two point charges is.",
+          '- **Depends on charges:** the force is directly proportional to the product of the two charges.',
+          '- **Depends on distance:** the force is inversely proportional to the square of the distance between them. Double the distance and the force becomes one quarter.',
+          '- **Direction:** the force acts along the line joining the two charges.',
+        ],
+        stressed: ['along the line joining the two charges'],
+        definitions: [],
+        formulas: [
+          { formula: 'F = k q₁q₂ / r²', tex: 'F = \\frac{k\\,q_1 q_2}{r^2}', symbols: [{ symbol: 'k', meaning: '$\\frac{1}{4\\pi\\varepsilon_0} = 9 \\times 10^{9}\\ \\text{N m}^2\\text{C}^{-2}$' }, { symbol: 'r', meaning: 'distance between the charges, in metres' }], use: 'Only for point charges. Put the charges in coulombs.', time: '21:10' },
+          { formula: 'F₁₂ = (k q₁q₂ / r²) r̂₂₁', tex: '\\vec{F}_{12} = \\frac{k\\,q_1 q_2}{r^2}\\,\\hat{r}_{21}', symbols: [], use: 'Take the unit vector from the charge that applies the force to the charge that feels it.', time: '31:22' },
+        ],
+        examples: [], tips: [{ text: 'Convert $\\mu C$ to C first. Most wrong answers in this chapter come from skipping this.', time: '24:10' }] },
+      { title: 'Superposition principle', time: '40:05',
+        points: ['When there are many charges, the force on one charge is found by adding the forces from each of the others, one at a time, as vectors.'],
+        stressed: [],
+        definitions: [{ term: 'Superposition principle', meaning: 'The force on one charge is the vector sum of the forces from each other charge acting alone.', time: '40:05' }],
+        formulas: [{ formula: 'r₁/r₂ = √(q₁/q₂)', tex: '\\frac{r_1}{r_2} = \\sqrt{\\frac{q_1}{q_2}}', symbols: [], use: 'For a third charge to feel zero net force between two like charges.', time: '1:03:15' }],
+        examples: [], tips: [] },
     ],
     likely: [
-      { question: 'Where does a third charge feel zero net force between two like charges?', said: 'This comes every year in some form.', stressed: ['every year'], time: '1:03:15' },
-      { question: 'Why can a charge never be $1.6 \\times 10^{-20}$ C?', said: 'One-mark question: it is smaller than $e$, so it breaks quantisation.', stressed: [], time: '14:02' },
+      { question: 'Where does a third charge feel zero net force between two like charges?', said: 'This comes every year in some form.', time: '1:03:15' },
+      { question: 'Why can a charge never be $1.6 \\times 10^{-20}$ C?', said: 'One-mark question: it is smaller than $e$, so it breaks quantisation.', time: '14:02' },
     ],
     practice: Array.from({ length: 6 }, (_, i) => ({
       question: i === 0 ? 'Two charges $+2\\,\\mu C$ and $+8\\,\\mu C$ are 3 m apart. Where should a third charge go so the net force on it is zero?' : `Practice question ${i + 1} from the lecture?`,

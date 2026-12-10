@@ -98,10 +98,10 @@ export async function makeNotes(video, env, fetchImpl) {
   const answer = await callJson({
     env, fetchImpl, system: notesSystem(durationText(video.duration)),
     parts: [videoPart(video, 'notes'), { text: 'Make the exam notes and practice questions from this lecture only.' }],
-    schema: NOTES_SCHEMA, maxTokens: 24_000, timeoutMs: 10 * 60_000, mediaResolution: 'MEDIA_RESOLUTION_LOW',
+    schema: NOTES_SCHEMA, maxTokens: 60_000, timeoutMs: 12 * 60_000, mediaResolution: 'MEDIA_RESOLUTION_LOW',
   });
   const notes = checkNotes(answer, video.duration);
-  const empty = !notes.formulas.length && !notes.definitions.length && !notes.likely.length && !notes.practice.length;
+  const empty = !notes.sections.length && !notes.practice.length;
   if (empty) throw new HttpError(422, 'This video doesn’t seem to teach anything we can make notes from.');
   notes.fewQuestions = notes.practice.length < MIN_PRACTICE;
   return notes;

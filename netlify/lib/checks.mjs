@@ -57,18 +57,69 @@ export function checkHighlights(line, phrases) {
   return picked.sort((a, b) => a.start - b.start).map((q) => line.slice(q.start, q.end));
 }
 
-function noteItems(list, headKey, duration, max) {
+const list = (v) => (Array.isArray(v) ? v : []);
+const texOf = (v) => clean(v, 400).replace(/^\$+|\$+$/g, '').trim();
+
+/** Items of one kind: each needs its main text and a time inside the lecture; at most `max`. */
+function items(raw, duration, max, make) {
   const out = [];
-  for (const it of Array.isArray(list) ? list : []) {
-    const head = clean(it?.[headKey], 300);
-    const said = clean(it?.said, 500);
+  for (const it of list(raw)) {
     const time = timeIn(it?.time, duration);
-    if (!head || time === null) continue;
-    const tex = clean(it?.tex, 400).replace(/^\$+|\$+$/g, '').trim();
-    out.push({ head, ...(tex ? { tex } : {}), said, time, stressed: said ? checkHighlights(said, it?.stressed) : [] });
+    if (time === null) continue;
+    const ok = make(it);
+    if (!ok) continue;
+    out.push({ ...ok, time });
     if (out.length === max) break;
   }
   return out;
+}
+
+/**
+ * One topic section of the notes. Needs a title and a start time inside the lecture, and at least
+ * some content. Points are paragraphs (p), bullets ("- ", li, with an optional **bold lead-in**) or sub-headings ("## ", h). Stressed phrases are checked against each
+ * point they appear in (see checkHighlights), at most 2 per point.
+ */
+export function checkSection(sec, duration) {
+  const title = clean(sec?.title, 120);
+  const time = timeIn(sec?.time, duration);
+  if (!title || time === null) return null;
+  const points = [];
+  for (const raw of list(sec?.points).slice(0, 50)) {
+    let t = String(raw ?? '').trim();
+    let kind = 'p';
+    if (/^#{1,4}\s+/.test(t)) { kind = 'h'; t = t.replace(/^#{1,4}\s+/, ''); }
+    else if (/^[-•*]\s+/.test(t)) { kind = 'li'; t = t.replace(/^[-•*]\s+/, ''); }
+    let lead = '';
+    const m = kind !== 'h' && /^\*\*([^*]{1,80}?)\*\*\s*:?\s*/.exec(t);
+    if (m) { lead = clean(m[1], 80).replace(/:$/, ''); t = t.slice(m[0].length); }
+    const text = clean(t.replace(/\*\*/g, ''), kind === 'h' ? 120 : 1200);
+    if (!text && !lead) continue;
+    if (kind === 'h') { points.push({ kind, text }); continue; }
+    points.push({ kind, ...(lead ? { lead } : {}), text, stressed: checkHighlights(text, sec?.stressed) });
+  }
+  if (points.length && points[points.length - 1].kind === 'h') points.pop();
+  const out = {
+    title, time, points,
+    definitions: items(sec?.definitions, duration, 15, (d) => {
+      const term = clean(d?.term, 200); const meaning = clean(d?.meaning, 800);
+      return term && meaning ? { term, meaning } : null;
+    }),
+    formulas: items(sec?.formulas, duration, 15, (f) => {
+      const formula = clean(f?.formula, 300); const tex = texOf(f?.tex);
+      if (!formula && !tex) return null;
+      const symbols = list(f?.symbols).map((x) => ({ symbol: texOf(x?.symbol).slice(0, 60), meaning: clean(x?.meaning, 200) }))
+        .filter((x) => x.symbol && x.meaning).slice(0, 12);
+      return { formula: formula || tex, ...(tex ? { tex } : {}), symbols, use: clean(f?.use, 800) };
+    }),
+    examples: items(sec?.examples, duration, 8, (e) => {
+      const problem = clean(e?.problem, 800);
+      const steps = list(e?.steps).map((x) => clean(x, 600)).filter(Boolean).slice(0, 15);
+      return problem ? { problem, steps, answer: clean(e?.answer, 300) } : null;
+    }),
+    tips: items(sec?.tips, duration, 8, (t) => { const text = clean(t?.text, 600); return text ? { text } : null; }),
+  };
+  const empty = !points.some((p) => p.kind !== 'h') && !out.definitions.length && !out.formulas.length && !out.examples.length && !out.tips.length;
+  return empty ? null : out;
 }
 
 /**
@@ -87,7 +138,7 @@ export function checkQuestion(q, duration) {
   return { question, options, answer, explain: clean(q?.explain, 800), time };
 }
 
-/** The whole notes answer. Empty sections stay empty (the lecture may have no formulas). */
+/** The whole notes answer: topic sections in lecture order, likely exam questions and practice. */
 export function checkNotes(answer, duration) {
   const practice = [];
   const seen = new Set();
@@ -98,12 +149,13 @@ export function checkNotes(answer, duration) {
     practice.push(ok);
     if (practice.length === MAX_PRACTICE) break;
   }
-  return {
-    formulas: noteItems(answer?.formulas, 'formula', duration, 25),
-    definitions: noteItems(answer?.definitions, 'term', duration, 25),
-    likely: noteItems(answer?.likely, 'question', duration, 10),
-    practice,
-  };
+  const sections = list(answer?.sections).slice(0, 30).map((x) => checkSection(x, duration)).filter(Boolean)
+    .sort((a, b) => a.time - b.time);
+  const likely = items(answer?.likely, duration, 10, (q) => {
+    const head = clean(q?.question, 400); const said = clean(q?.said, 600);
+    return head ? { head, said } : null;
+  });
+  return { sections, likely, practice };
 }
 
 /**

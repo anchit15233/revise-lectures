@@ -2,7 +2,7 @@
   --ink:#1A1A1A; --muted:#5E5B55; --paper:#FAF8F3; --line:#E6E1D6; --mark:#FBE38E; --chip:#F1ECE0;
   --formula:#F3EEE2; --body:#3A3833; --good:#2E7D46; --good-bg:#EAF4EC; --good-ink:#22693A;
   --bad:#B3261E; --bad-bg:#FBECEA; --bad-ink:#A1231B;
-  --serif:Fraunces, Georgia, serif; --sans:'IBM Plex Sans', system-ui, sans-serif; --mono:'IBM Plex Mono', ui-monospace, monospace;
+  --serif:Fraunces, Georgia, serif; --read:'Source Serif 4', Georgia, serif; --sub:#1F3A7A; --sans:'IBM Plex Sans', system-ui, sans-serif; --mono:'IBM Plex Mono', ui-monospace, monospace;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);-webkit-text-size-adjust:100%}
@@ -85,15 +85,45 @@ label{font-size:14px;font-weight:600}
 /* Notes */
 .notes-top{padding-top:18px;display:flex;flex-direction:column;gap:10px}
 .notes-top p{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
-.notes-sec{padding-top:24px}
-.note{padding:16px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
-.note .head{font-size:16px;font-weight:600;line-height:1.4}
-.note .formula{font-family:var(--sans);font-weight:500;font-size:17px;background:var(--formula);border-radius:10px;padding:12px 14px;overflow-x:auto;text-align:center}
+/* Notes document (screen and PDF): sans numbered headings, serif reading text, boxes for the teacher's definitions, formulas, examples and tips */
+.doc{padding-top:8px;font-family:var(--read);color:var(--body)}
+.doc .label{font-family:var(--sans);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.toc{margin-top:18px;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.toc ol{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column}
+.toc a{display:flex;justify-content:space-between;gap:12px;padding:8px 0;text-decoration:none;font-family:var(--sans);font-size:15px;color:var(--ink);border-top:1px solid var(--line)}
+.toc li:first-child a{border-top:0}
+.toc .at{font-family:var(--mono);font-size:12px;color:var(--muted);flex-shrink:0;padding-top:2px}
+.topic{padding-top:28px;scroll-margin-top:120px}
+.topic-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:1px solid #C9CFDA;padding-bottom:6px;margin-bottom:12px}
+.topic h2{font-family:var(--sans);font-weight:700;font-size:19px;line-height:1.3;color:var(--ink);letter-spacing:-.1px}
+.topic h3.sub{font-family:var(--sans);font-weight:600;font-size:15.5px;color:var(--sub);margin:18px 0 6px}
+.doc p{margin:0 0 10px;font-size:16.5px;line-height:1.6}
+.doc strong{font-weight:600;color:var(--ink)}
+.pts{margin:0 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:8px}
+.pts li{font-size:16.5px;line-height:1.6;padding-left:2px}
+.pts li::marker{color:var(--ink)}
+.box{margin:14px 0;padding:12px 14px;border-radius:10px;background:#fff;border:1px solid var(--line)}
+.box-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.box p:last-child{margin-bottom:0}
+.box.def{border-left:3px solid var(--ink)}
+.box.fml{background:var(--formula);border-color:transparent}
+.box.tip{border-left:3px solid #E2B93B;background:#FFFBEC}
+.formula{font-family:var(--sans);font-size:17px;text-align:center;overflow-x:auto;padding:6px 0}
 .formula .katex-display{margin:0}
 .formula .katex{font-size:1.15em}
+.where{list-style:none;margin:4px 0 8px;padding:0;display:flex;flex-direction:column;gap:3px;font-size:15px;line-height:1.5}
+.where .w{font-style:italic;color:var(--muted)}
+.ex .problem{font-weight:600;color:var(--ink)}
+.steps{margin:0 0 8px;padding-left:22px;display:flex;flex-direction:column;gap:4px;font-size:16px;line-height:1.55}
+.f-sheet{display:flex;flex-direction:column;gap:8px}
+.f-row{display:flex;align-items:center;gap:10px}
+.f-row .formula{flex:1;background:var(--formula);border-radius:8px;padding:8px 10px}
+.likely{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;font-size:16.5px;line-height:1.55}
+.q-line{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-weight:600;color:var(--ink)}
+.likely p{margin:2px 0 0;font-size:15.5px}
+.doc .ts{flex-shrink:0;padding:4px 0;margin:-4px 0}
 .math .katex{font-size:1.06em}
 .math.raw{font-family:var(--mono);font-size:.92em}
-.note p{margin:0;font-size:15px;line-height:1.55;color:var(--body)}
 mark{background:var(--mark);color:inherit;padding:0 2px;border-radius:2px}
 .ts{font-family:var(--mono);font-size:13px;color:var(--ink);text-decoration:underline;text-decoration-color:#B8B2A4;text-underline-offset:3px;align-self:flex-start;padding:6px 0;margin:-6px 0;background:none;border:0;cursor:pointer}
 .making{padding-top:28px;display:flex;flex-direction:column;gap:16px}
@@ -138,7 +168,7 @@ mark{background:var(--mark);color:inherit;padding:0 2px;border-radius:2px}
 #print{display:none}
 @media print{
   @page{size:A4;margin:18mm 16mm 20mm;
-    @bottom-left{content:"Studly · exam notes";font:8.5pt 'IBM Plex Sans',sans-serif;color:#8a857b}
+    @bottom-left{content:"Studly · lecture notes";font:8.5pt 'IBM Plex Sans',sans-serif;color:#8a857b}
     @bottom-right{content:"Page " counter(page) " of " counter(pages);font:8.5pt 'IBM Plex Sans',sans-serif;color:#8a857b}}
   html,body{background:#fff}
   #app{display:none !important}
@@ -150,18 +180,26 @@ mark{background:var(--mark);color:inherit;padding:0 2px;border-radius:2px}
   #print h1{font-family:var(--serif);font-weight:500;font-size:21pt;line-height:1.15;letter-spacing:-.2pt;margin:0 0 5pt}
   #print .src{font-size:9.5pt;color:#5e5b55;margin:0}
   #print .rule-note{font-size:8.5pt;color:#5e5b55;margin:6pt 0 0}
-  #print .p-sec{margin-top:14pt}
-  #print h2{font-family:var(--serif);font-weight:500;font-size:14pt;margin:0 0 4pt;padding-bottom:3pt;border-bottom:.6pt solid #c9c3b6;display:flex;align-items:baseline;gap:6pt;break-after:avoid}
-  #print h2 .count{font-family:var(--mono);font-size:8.5pt;color:#8a857b}
-  #print .item{break-inside:avoid;padding:7pt 0;border-bottom:.4pt solid #e6e1d6}
-  #print .item:last-child{border-bottom:0}
-  #print .f-row,#print .h-row{display:flex;align-items:flex-start;gap:10pt}
-  #print .formula{flex:1;background:#f6f3ec;border-radius:5pt;padding:7pt 10pt;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  #print .formula .katex{font-size:1.18em}
-  #print .head{flex:1;font-weight:600;font-size:11pt}
-  #print .qn{font-family:var(--mono);font-weight:500;font-size:9pt;color:#5e5b55;margin-right:6pt}
-  #print p{margin:4pt 0 0;color:#2e2c28}
-  #print .at{font-family:var(--mono);font-size:8.5pt;color:#8a857b;padding-top:2pt;flex-shrink:0}
+  #print .doc{padding:0;font-size:11pt}
+  #print .toc{margin-top:12pt;padding:8pt 10pt;border:.6pt solid #d9d3c6;border-radius:5pt;break-inside:avoid}
+  #print .toc a{font-size:10pt;padding:3pt 0;border-top:.4pt solid #ece7dc}
+  #print .toc .at{font-size:8.5pt}
+  #print .topic{padding-top:16pt}
+  #print .topic-head{border-bottom:.7pt solid #c9cfda;padding-bottom:3pt;margin-bottom:7pt;break-after:avoid}
+  #print .topic h2{font-size:14.5pt}
+  #print h3.sub{font-size:11.5pt;margin:10pt 0 4pt;break-after:avoid}
+  #print .doc p,#print .pts li,#print .likely{font-size:11pt;line-height:1.55}
+  #print .doc p{margin:0 0 6pt}
+  #print .pts{gap:4pt;margin-bottom:6pt}
+  #print .box{margin:8pt 0;padding:7pt 10pt;border-radius:5pt;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print .box .label{font-size:7.5pt}
+  #print .formula{font-size:12pt;padding:2pt 0}
+  #print .where{font-size:10pt}
+  #print .steps{font-size:10.5pt;gap:2pt}
+  #print .f-row{break-inside:avoid}
+  #print .f-row .formula{padding:5pt 8pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print .revision{break-before:page;padding-top:0}
+  #print .at{font-family:var(--mono);font-size:8.5pt;color:#8a857b;flex-shrink:0}
   #print mark{background:#fdeeb0;padding:0 1.5pt;border-radius:2pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #print .p-foot{margin-top:16pt;font-family:var(--mono);font-size:8pt;color:#8a857b}
   * {animation:none !important}

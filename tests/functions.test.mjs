@@ -53,8 +53,9 @@ test('full flow: overview first, notes only when asked, results cached', async (
   const n = (await res.json()).notes;
   assert.equal(n.status, 'done');
   assert.equal(n.result.practice.length, 6);
-  assert.equal(n.result.formulas[0].time, 1188);
-  assert.equal(n.result.formulas[0].tex, 'F = \\frac{k\\,q_1 q_2}{r^2}');
+  assert.equal(n.result.sections.length, 4);
+  assert.equal(n.result.sections[2].formulas[0].time, 1270);
+  assert.equal(n.result.sections[2].formulas[0].tex, 'F = \\frac{k\\,q_1 q_2}{r^2}');
   assert.equal(n.result.fewQuestions, false);
   assert.equal(h.log.at(-1).contents[0].parts[0].video_metadata.fps, 0.56); // (300000/4360 - 32)/66 = 0.557
 });
@@ -109,12 +110,13 @@ test('a Gemini failure becomes a friendly, retryable error, and retry works', as
 
 test('notes that break the rules are cleaned before saving', async () => {
   reset();
-  const h = harness({ gemini: { notes: { formulas: [{ formula: 'X', said: 'abc def', stressed: ['not in line'], time: '99:00:00' }], definitions: [], likely: [],
+  const h = harness({ gemini: { notes: { sections: [{ title: 'Kept', time: '0:30', points: ['abc def'], stressed: ['not in line'], formulas: [{ formula: 'X', tex: '', symbols: [], use: '', time: '99:00:00' }] }], likely: [],
     practice: [{ question: 'Q', options: ['a', 'a', 'b', 'c'], answer: 0, time: '1:00' }, { question: 'Q2', options: ['a', 'b', 'c', 'd'], answer: 1, explain: 'e', time: '1:00' }] } } });
   await lecture(post('/api/lecture', { url: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
   const n = (await (await notes(post('/api/notes', { v: 'lecture0001' }), { env, fetchImpl: h.fetchImpl })).json()).notes;
   assert.equal(n.status, 'done');
-  assert.deepEqual(n.result.formulas, []);          // time past the end
+  assert.deepEqual(n.result.sections[0].formulas, []); // time past the end
+  assert.deepEqual(n.result.sections[0].points[0].stressed, []); // phrase not in the text
   assert.equal(n.result.practice.length, 1);         // duplicate options dropped
   assert.equal(n.result.fewQuestions, true);
 });
@@ -159,5 +161,5 @@ test('lectures read with older instructions get fresh topics and notes; viewer p
   assert.match(h.log.at(-1).systemInstruction.parts[0].text, /in English/);
   await notes(post('/api/notes', { v: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
   assert.match(h.log.at(-1).systemInstruction.parts[0].text, /even when the teacher speaks Hindi or Hinglish/);
-  assert.equal((await store.get('notes/lecture0001')).v, 3);
+  assert.equal((await store.get('notes/lecture0001')).v, 4);
 });
