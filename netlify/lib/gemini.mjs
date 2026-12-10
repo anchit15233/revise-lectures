@@ -54,6 +54,15 @@ export function googleError(status, text, model) {
   return `Gemini (${model}) said ${status}${msg ? `: ${msg}` : ''}`;
 }
 
+/** What a student (or Harry) should read instead of Google's raw error. The raw one goes to the log. */
+export function friendlyGoogleError(status, text) {
+  if (/api key|API_KEY_INVALID|permission|PERMISSION_DENIED/i.test(text) || status === 401 || status === 403) {
+    return 'The Gemini key in Netlify isn’t working. Check GEMINI_API_KEY.';
+  }
+  if (/video|youtube|file_uri|unsupported/i.test(text)) return 'Gemini couldn’t open this video. A different public lecture should work.';
+  return 'Gemini couldn’t read this lecture right now. Please try again.';
+}
+
 /** Pulls the JSON object out of a generateContent response. */
 export function readJsonAnswer(data) {
   const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -97,37 +106,57 @@ async function fallbackModel(env, fetchImpl, primary) {
 
 export function _resetGeminiState() { resting.clear(); discovered = null; thinkIndex.clear(); }
 
+// Google answers 500/503/504 when a model is overloaded ("high demand"). These pass, so we wait and
+// try again, and meanwhile try the Flash-Lite model, which is busy at different times.
+export const BUSY_MESSAGE = 'Gemini is very busy right now. Please try again in a few minutes.';
+const BACKOFF_MS = [0, 4_000, 12_000, 30_000]; // wait before each round of tries
+const sleepFor = (ms) => new Promise((r) => setTimeout(r, ms));
+
 /**
- * system: instructions. parts: Gemini parts ([{ text }] or [{ inline_data: { mime_type, data } }, { text }]).
+ * system: instructions. parts: Gemini parts ([{ text }] or [{ file_data: … }, { text }]).
  * schema: JSON-Schema-style object describing the answer.
- * Tries GEMINI_MODEL first. If Google refuses it with a rate limit (some models have no free quota at all),
- * tries the newest Flash-Lite model, which has its own, usually larger, free quota.
+ * Tries GEMINI_MODEL first, then the newest Flash-Lite model. A model that is busy (5xx) or
+ * rate-limited (429) hands over to the other; if both fail, it waits and tries again, up to
+ * 4 rounds, as long as the deadline allows. Other errors (bad key, bad request) stop at once.
  */
 export async function callJson(opts) {
-  const { env = process.env, fetchImpl = fetch, timeoutMs = 8_000, deadlineAt, preferLite = false } = opts;
+  const { env = process.env, fetchImpl = fetch, timeoutMs = 8_000, deadlineAt, preferLite = false, sleep = sleepFor } = opts;
+  // GEMINI_BACKOFF_MS ("0,4000,12000") overrides the waits; tests use tiny ones.
+  const backoff = opts.backoff || (env.GEMINI_BACKOFF_MS ? env.GEMINI_BACKOFF_MS.split(',').map(Number) : BACKOFF_MS);
   if (!env.GEMINI_API_KEY) throw new HttpError(503, 'AI is not configured.');
   const primary = env.GEMINI_MODEL || DEFAULT_MODEL;
   const deadline = deadlineAt || Date.now() + timeoutMs;
   let lastErr = null;
-  const tried = [];
-  // A model refused recently goes last, so a working fallback is used first.
-  // preferLite: a Flash-Lite model answers faster.
-  const order = preferLite || (resting.get(primary) || 0) > Date.now() ? ['fallback', primary] : [primary, 'fallback'];
-  for (const pick of order) {
-    const model = pick === 'fallback' ? await fallbackModel(env, fetchImpl, primary) : pick;
-    if (!model || tried.includes(model)) continue;
-    if (deadline - Date.now() < 1_500) break;
-    tried.push(model);
-    try {
-      return await callModel({ ...opts, model, deadline });
-    } catch (e) {
-      if (e.status !== 429) throw e;
-      const rl = e.extra?.rateLimit || {};
-      resting.set(model, Date.now() + (rl.daily ? 3_600_000 : Math.max(20_000, (rl.retryAfter || 0) * 1000)));
-      lastErr = e;
+  for (const wait of backoff) {
+    if (wait) {
+      if (deadline - Date.now() < wait + 5_000) break;
+      await sleep(wait);
     }
+    // A model refused recently goes last, so a working fallback is used first.
+    const order = preferLite || (resting.get(primary) || 0) > Date.now() ? ['fallback', primary] : [primary, 'fallback'];
+    const tried = [];
+    for (const pick of order) {
+      const model = pick === 'fallback' ? await fallbackModel(env, fetchImpl, primary) : pick;
+      if (!model || tried.includes(model)) continue;
+      if (deadline - Date.now() < 1_500) break;
+      tried.push(model);
+      try {
+        return await callModel({ ...opts, model, deadline });
+      } catch (e) {
+        if (e.status === 429) {
+          const rl = e.extra?.rateLimit || {};
+          resting.set(model, Date.now() + (rl.daily ? 3_600_000 : Math.max(20_000, (rl.retryAfter || 0) * 1000)));
+          // A daily limit on every model won't pass by waiting a few seconds.
+          lastErr = e;
+          continue;
+        }
+        if (e.extra?.busy) { lastErr = e; continue; }
+        throw e;
+      }
+    }
+    if (lastErr?.status === 429 && lastErr.extra?.rateLimit?.daily && tried.every((m) => (resting.get(m) || 0) > Date.now() + 60_000)) break;
   }
-  throw lastErr || new HttpError(429, 'Gemini’s per-minute limit was reached.', { rateLimit: { retryAfter: null, daily: false } });
+  throw lastErr || new HttpError(503, BUSY_MESSAGE, { busy: true });
 }
 
 async function callModel({ env, fetchImpl = fetch, system, parts, schema, maxTokens = 800, model, deadline, mediaResolution }) {
@@ -157,7 +186,8 @@ async function callModel({ env, fetchImpl = fetch, system, parts, schema, maxTok
         body: body(level),
       });
     } catch (e) {
-      throw new HttpError(504, e.name === 'AbortError' ? 'The AI took too long.' : 'Could not reach the AI.');
+      if (e.name === 'AbortError') throw new HttpError(504, 'Gemini took too long with this lecture. Please try again.');
+      throw new HttpError(503, BUSY_MESSAGE, { busy: true });
     } finally {
       clearTimeout(timer);
     }
@@ -167,7 +197,7 @@ async function callModel({ env, fetchImpl = fetch, system, parts, schema, maxTok
   let res = await send(THINK_LEVELS[idx]);
   while (res.status === 400 && THINK_LEVELS[idx] !== null) {
     const detail = await res.text().catch(() => '');
-    if (!/thinking/i.test(detail)) { console.error('Gemini 400', model, detail.slice(0, 500)); throw new HttpError(502, googleError(400, detail, model)); }
+    if (!/thinking/i.test(detail)) { console.error('Gemini 400', model, detail.slice(0, 500)); throw new HttpError(502, friendlyGoogleError(400, detail)); }
     idx += 1;
     thinkIndex.set(model, idx);
     if (deadline - Date.now() < 1_500) throw new HttpError(504, 'The AI took too long.');
@@ -176,11 +206,15 @@ async function callModel({ env, fetchImpl = fetch, system, parts, schema, maxTok
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
     console.error('Gemini error', res.status, detail.slice(0, 500));
+    if ([500, 502, 503, 504].includes(res.status)) {
+      console.error('Gemini busy:', googleError(res.status, detail, model));
+      throw new HttpError(503, BUSY_MESSAGE, { busy: true });
+    }
     if (res.status === 429) {
       const rl = readRateLimit(detail);
-      throw new HttpError(429, rl.daily ? 'Gemini’s daily free limit is used up.' : 'Gemini’s per-minute limit was reached.', { rateLimit: rl });
+      throw new HttpError(429, rl.daily ? 'Gemini’s free limit for today is used up. Please try again tomorrow.' : 'Gemini’s free limit for this minute is used up. Please try again in a minute.', { rateLimit: rl });
     }
-    throw new HttpError(502, googleError(res.status, detail, model));
+    throw new HttpError(502, friendlyGoogleError(res.status, detail));
   }
   const data = await res.json();
   const answer = readJsonAnswer(data);
