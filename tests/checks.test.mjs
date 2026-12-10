@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkTopics, checkHighlights, checkQuestion, checkNotes, framesPerSecond, timeIn } from '../netlify/lib/checks.mjs';
+import { checkTopics, checkHighlights, checkQuestion, checkNotes, checkSection, framesPerSecond, timeIn } from '../netlify/lib/checks.mjs';
 import { splitHighlights, scoreText, pdfTitle, basedOnText, splitMath, stripMath } from '../public/lib/format.js';
 
 test('timeIn rejects times past the end', () => {
@@ -39,14 +39,36 @@ test('checkQuestion needs 4 distinct options, a valid answer and a time', () => 
   assert.equal(checkQuestion({ ...ok, time: '3:00' }, 100), null);
 });
 
-test('checkNotes keeps empty sections empty, caps practice at 10 and drops repeats', () => {
+test('checkNotes keeps sections in lecture order, drops empty ones, caps practice at 10 and drops repeats', () => {
   const q = (i) => ({ question: `Q${i}?`, options: ['a', 'b', 'c', 'd'], answer: 0, explain: '', time: '0:30' });
-  const n = checkNotes({ formulas: [{ formula: 'E = F/q₀', said: 'test charge must be small', stressed: ['must be small'], time: '0:10' }],
+  const n = checkNotes({
+    sections: [
+      { title: 'Later', time: '0:50', points: ['Para.'], stressed: [] },
+      { title: 'First', time: '0:10', points: ['- **Lead:** test charge must be small'], stressed: ['must be small'],
+        formulas: [{ formula: 'E = F/q₀', tex: '', symbols: [], use: '', time: '0:12' }] },
+      { title: 'Nothing in it', time: '0:20', points: ['## Only a heading'] },
+      { title: 'Past the end', time: '9:00', points: ['x'] },
+    ],
     practice: [...Array.from({ length: 12 }, (_, i) => q(i)), q(0)] }, 100);
-  assert.equal(n.formulas.length, 1);
-  assert.deepEqual(n.formulas[0], { head: 'E = F/q₀', said: 'test charge must be small', time: 10, stressed: ['must be small'] });
-  assert.deepEqual(n.definitions, []);
+  assert.deepEqual(n.sections.map((s) => s.title), ['First', 'Later']);
+  assert.deepEqual(n.sections[0].points, [{ kind: 'li', lead: 'Lead', text: 'test charge must be small', stressed: ['must be small'] }]);
+  assert.deepEqual(n.sections[0].formulas, [{ formula: 'E = F/q₀', symbols: [], use: '', time: 12 }]);
+  assert.deepEqual(n.likely, []);
   assert.equal(n.practice.length, 10);
+});
+
+test('checkSection reads paragraphs, bullets and sub-headings, and drops broken items', () => {
+  const s = checkSection({ title: 'T', time: '0:05', points: ['Intro.', '* plain bullet', '### Case 1', '- **Inside:** E is zero', '## trailing'], stressed: [],
+    definitions: [{ term: 'X', meaning: '', time: '0:06' }, { term: 'Y', meaning: 'y', time: '0:07' }],
+    examples: [{ problem: 'P', steps: ['a', '', 'b'], answer: '4', time: '0:08' }, { problem: 'Q', steps: [], answer: '', time: 'soon' }],
+    tips: [{ text: 'tip', time: '0:09' }] }, 60);
+  assert.deepEqual(s.points.map((p) => p.kind), ['p', 'li', 'h', 'li']);
+  assert.equal(s.points[2].text, 'Case 1');
+  assert.equal(s.points[3].lead, 'Inside');
+  assert.deepEqual(s.definitions, [{ term: 'Y', meaning: 'y', time: 7 }]);
+  assert.deepEqual(s.examples, [{ problem: 'P', steps: ['a', 'b'], answer: '4', time: 8 }]);
+  assert.deepEqual(s.tips, [{ text: 'tip', time: 9 }]);
+  assert.equal(checkSection({ title: '', time: '0:01', points: ['x'] }, 60), null);
 });
 
 test('framesPerSecond fits the token budget', () => {
@@ -80,7 +102,11 @@ test('splitMath finds $…$ maths and leaves the rest as text', () => {
 });
 
 test('formula LaTeX is kept, with stray dollar signs removed', () => {
-  const n = checkNotes({ formulas: [{ formula: 'E = F/q0', tex: '$\\vec{E} = \\frac{F}{q_0}$', said: 'x', time: '0:10' }, { formula: 'a = b', said: 'y', time: '0:20' }] }, 100);
-  assert.equal(n.formulas[0].tex, '\\vec{E} = \\frac{F}{q_0}');
-  assert.equal(n.formulas[1].tex, undefined);
+  const sec = (formulas) => ({ sections: [{ title: 'T', time: '0:01', points: [], formulas }] });
+  const n = checkNotes(sec([{ formula: 'E = F/q0', tex: '$\\vec{E} = \\frac{F}{q_0}$', symbols: [{ symbol: '$q_0$', meaning: 'test charge' }, { symbol: 'x', meaning: '' }], use: 'x', time: '0:10' },
+    { formula: 'a = b', time: '0:20' }]), 100);
+  const f = n.sections[0].formulas;
+  assert.equal(f[0].tex, '\\vec{E} = \\frac{F}{q_0}');
+  assert.deepEqual(f[0].symbols, [{ symbol: 'q_0', meaning: 'test charge' }]);
+  assert.equal(f[1].tex, undefined);
 });

@@ -306,11 +306,58 @@ function making(r) {
 }
 function alertInline(msg) { $('notes-body').prepend(el('p', { class: 'field-error', text: msg })); }
 
-function line(said, stressed) {
-  return el('p', {}, rich(said, stressed));
+function formulaBox(f) {
+  return el('div', { class: 'formula' }, f.tex ? mathNode(f.tex, true) : rich(f.formula));
 }
-function formulaBox(it) {
-  return el('div', { class: 'formula' }, it.tex ? mathNode(it.tex, true) : rich(it.head));
+
+/**
+ * The notes as a document, shared by the Notes tab and the PDF. `at(t)` makes the time marker
+ * (a tap-to-seek link on screen, plain text in print).
+ */
+function notesDoc(n, at) {
+  const box = (kind, label, time, ...kids) => el('div', { class: `box ${kind}` },
+    el('div', { class: 'box-top' }, el('span', { class: 'label', text: label }), time === undefined ? null : at(time)), ...kids);
+  const section = (s, i) => {
+    const body = [];
+    let ul = null; let sub = 0;
+    for (const p of s.points) {
+      if (p.kind === 'li') {
+        if (!ul) { ul = el('ul', { class: 'pts' }); body.push(ul); }
+        ul.append(el('li', {}, p.lead ? el('strong', { text: `${p.lead}: ` }) : null, rich(p.text, p.stressed)));
+        continue;
+      }
+      ul = null;
+      if (p.kind === 'h') { sub += 1; body.push(el('h3', { class: 'sub', text: `${sub}. ${p.text}` })); }
+      else body.push(el('p', { class: 'para' }, p.lead ? el('strong', { text: `${p.lead}: ` }) : null, rich(p.text, p.stressed)));
+    }
+    return el('section', { class: 'topic', id: `sec-${i + 1}` },
+      el('div', { class: 'topic-head' }, el('h2', { text: `${i + 1}. ${s.title}` }), at(s.time)),
+      ...body,
+      ...s.definitions.map((d) => box('def', 'Definition', d.time, el('p', {}, el('strong', {}, rich(d.term)), ': ', rich(d.meaning)))),
+      ...s.formulas.map((f) => box('fml', 'Formula', f.time, formulaBox(f),
+        f.symbols.length ? el('ul', { class: 'where' }, el('li', { class: 'w', text: 'where' }),
+          f.symbols.map((x) => el('li', {}, mathNode(x.symbol), el('span', {}, ' = ', rich(x.meaning))))) : null,
+        f.use ? el('p', {}, rich(f.use)) : null)),
+      ...s.examples.map((e, k) => box('ex', s.examples.length > 1 ? `Example ${k + 1}` : 'Example', e.time,
+        el('p', { class: 'problem' }, rich(e.problem)),
+        e.steps.length ? el('ol', { class: 'steps' }, e.steps.map((t) => el('li', {}, rich(t)))) : null,
+        e.answer ? el('p', { class: 'answer' }, el('strong', { text: 'Answer: ' }), rich(e.answer)) : null)),
+      ...s.tips.map((t) => box('tip', 'Teacher’s tip', t.time, el('p', {}, rich(t.text)))),
+    );
+  };
+  const allF = n.sections.flatMap((s) => s.formulas);
+  const allD = n.sections.flatMap((s) => s.definitions);
+  const revision = (allF.length || allD.length || n.likely.length) ? el('section', { class: 'topic revision' },
+    el('div', { class: 'topic-head' }, el('h2', { text: 'Quick revision' })),
+    allF.length ? [el('h3', { class: 'sub', text: 'Formulas' }), el('div', { class: 'f-sheet' }, allF.map((f) => el('div', { class: 'f-row' }, formulaBox(f), at(f.time))))] : null,
+    allD.length ? [el('h3', { class: 'sub', text: 'Key terms' }), el('ul', { class: 'pts' }, allD.map((d) => el('li', {}, el('strong', {}, rich(d.term)), ': ', rich(d.meaning))))] : null,
+    n.likely.length ? [el('h3', { class: 'sub', text: 'Likely in the exam' }), el('ol', { class: 'likely' }, n.likely.map((q) => el('li', {},
+      el('div', { class: 'q-line' }, el('span', {}, rich(q.head)), at(q.time)), q.said ? el('p', {}, rich(q.said)) : null)))] : null) : null;
+  const toc = n.sections.length > 1 ? el('nav', { class: 'toc', 'aria-label': 'Contents' }, el('div', { class: 'label', text: 'In this lecture' }),
+    el('ol', {}, n.sections.map((s, i) => el('li', {}, el('a', { href: `#sec-${i + 1}`, onclick: (e) => { e.preventDefault(); document.getElementById(`sec-${i + 1}`)?.scrollIntoView({ behavior: 'smooth' }); } },
+      el('span', { class: 'n', text: `${i + 1}. ${s.title}` }), el('span', { class: 'at', text: formatClock(s.time) })))),
+    revision ? el('li', { class: 'rev' }, el('a', { href: '#rev', onclick: (e) => { e.preventDefault(); revision.scrollIntoView({ behavior: 'smooth' }); } }, el('span', { class: 'n', text: 'Quick revision' }))) : null)) : null;
+  return [toc, ...n.sections.map(section), revision];
 }
 
 function renderNotes(r) {
@@ -320,20 +367,13 @@ function renderNotes(r) {
   const body = $('notes-body');
   if (r.status !== 'done') { body.replaceChildren(making(r)); return; }
   const n = r.result;
-  const sec = (title, items, kind) => items.length ? el('section', { class: 'notes-sec' }, el('h2', { text: title }),
-    items.map((it) => el('div', { class: 'note' },
-      kind === 'formula' ? formulaBox(it) : el('div', { class: 'head' }, rich(it.head)),
-      it.said ? line(it.said, it.stressed) : null,
-      timeLink(it.time)))) : null;
-  const anyMarks = [...n.formulas, ...n.definitions, ...n.likely].some((it) => it.stressed?.length);
+  const anyMarks = n.sections.some((s) => s.points.some((p) => p.stressed?.length));
   body.replaceChildren(
     el('div', { class: 'notes-top' },
       el('button', { type: 'button', class: 'primary', onclick: savePdf },
         el('span', { 'aria-hidden': 'true', class: 'dl' }), 'Download as PDF'),
       el('p', { text: `Only what this lecture teaches, in simple English, close to the teacher’s words.${anyMarks ? ' Highlights are what the teacher stressed.' : ''}` })),
-    sec('Formulas', n.formulas, 'formula'),
-    sec('Definitions', n.definitions, 'def'),
-    sec('Likely in the exam', n.likely, 'q'),
+    el('div', { class: 'doc' }, notesDoc(n, (t) => timeLink(t, formatClock(t)))),
   );
   body.querySelector('.dl').replaceWith(downloadIcon());
 }
@@ -352,20 +392,13 @@ function savePdf() {
   const n = S.data.notes.result;
   const v = S.data.video;
   const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-  const at = (t) => el('span', { class: 'at', text: formatClock(t) });
-  const sec = (title, items, kind) => (items.length ? [el('section', { class: 'p-sec' },
-    el('h2', {}, title, el('span', { class: 'count', text: String(items.length) })),
-    ...items.map((it, i) => el('div', { class: `item ${kind}` },
-      kind === 'formula' ? el('div', { class: 'f-row' }, formulaBox(it), at(it.time))
-        : el('div', { class: 'h-row' }, el('div', { class: 'head' }, kind === 'q' ? el('span', { class: 'qn', text: `Q${i + 1}` }) : null, rich(it.head)), at(it.time)),
-      it.said ? line(it.said, it.stressed) : null)))] : []);
   $('print').replaceChildren(
     el('header', { class: 'p-head' },
-      el('div', { class: 'kicker' }, el('span', { class: 'brand', text: 'Studly' }), el('span', { text: 'Exam notes' })),
+      el('div', { class: 'kicker' }, el('span', { class: 'brand', text: 'Studly' }), el('span', { text: 'Lecture notes' })),
       el('h1', { text: v.title }),
       el('p', { class: 'src', text: [v.channel, formatClock(v.duration), today].filter(Boolean).join('  ·  ') }),
-      el('p', { class: 'rule-note', text: 'Only what this lecture teaches, in simple English. Times show where to rewatch each point. Highlights are what the teacher stressed.' })),
-    ...sec('Formulas', n.formulas, 'formula'), ...sec('Definitions', n.definitions, 'def'), ...sec('Likely in the exam', n.likely, 'q'),
+      el('p', { class: 'rule-note', text: 'Only what this lecture teaches, in simple English. Times show where to rewatch each part.' })),
+    el('div', { class: 'doc' }, notesDoc(n, (t) => el('span', { class: 'at', text: formatClock(t) }))),
     el('footer', { class: 'p-foot', text: `youtube.com/watch?v=${v.id}` }));
   const old = document.title;
   document.title = pdfTitle(v.title);
