@@ -6,7 +6,8 @@ import { fetchComments } from './youtube.mjs';
 import { usefulComments, checkReviews, MIN_USEFUL } from './comments.mjs';
 import { checkTopics, checkNotes, framesPerSecond, MIN_PRACTICE } from './checks.mjs';
 import { TOPICS_SCHEMA, topicsSystem, REVIEWS_SCHEMA, reviewsSystem, reviewsPrompt, NOTES_SCHEMA, notesSystem, durationText } from './prompts.mjs';
-import { needsStart } from './store.mjs';
+import { needsStart, isOutdated } from './store.mjs';
+import { PROMPT_VERSION } from './prompts.mjs';
 
 export const PARTS = ['reviews', 'topics', 'notes'];
 
@@ -14,9 +15,10 @@ export const PARTS = ['reviews', 'topics', 'notes'];
 export async function stateOf(store, id) {
   const [video, reviews, topics, notes] = await Promise.all(['video', ...PARTS].map((k) => store.get(`${k}/${id}`)));
   if (!video) return null;
-  const pub = (r) => (r ? { status: r.status, ...(r.result !== undefined ? { result: r.result } : {}), ...(r.error ? { error: r.error } : {}) } : null);
+  // A result made with older instructions is hidden, so the page offers to make it again.
+  const pub = (r, part) => (r && !isOutdated(r, PROMPT_VERSION[part]) ? { status: r.status, ...(r.result !== undefined ? { result: r.result } : {}), ...(r.error ? { error: r.error } : {}) } : null);
   const { channelId, ...v } = video;
-  return { video: v, reviews: pub(reviews), topics: pub(topics), notes: pub(notes) };
+  return { video: v, reviews: pub(reviews, 'reviews'), topics: pub(topics, 'topics'), notes: pub(notes, 'notes') };
 }
 
 /** Starts the background function. It answers 202 at once, so this is quick. */
@@ -33,7 +35,7 @@ export async function trigger(origin, body, fetchImpl = fetch) {
  */
 export async function queueParts(store, id, parts, { ip = '', limit = 30, now = Date.now() } = {}) {
   const recs = await Promise.all(parts.map((p) => store.get(`${p}/${id}`)));
-  const toStart = parts.filter((p, i) => needsStart(recs[i], now));
+  const toStart = parts.filter((p, i) => needsStart(recs[i], now, PROMPT_VERSION[p]));
   if (!toStart.length) return [];
   if (ip && limit > 0) {
     const key = `usage/${new Date(now).toISOString().slice(0, 10)}/${ip}`;
@@ -41,7 +43,7 @@ export async function queueParts(store, id, parts, { ip = '', limit = 30, now = 
     if (used >= limit) throw new HttpError(429, 'You’ve reached today’s limit for new lectures. Lectures already made still open. Try again tomorrow.');
     await store.set(key, { count: used + 1 });
   }
-  for (const p of toStart) await store.set(`${p}/${id}`, { status: 'queued', at: now });
+  for (const p of toStart) await store.set(`${p}/${id}`, { status: 'queued', at: now, v: PROMPT_VERSION[p] });
   return toStart;
 }
 
@@ -51,13 +53,14 @@ const friendly = (e) => (e instanceof HttpError ? e.message : 'Something went wr
 async function runPart(store, id, part, work, now) {
   const rec = await store.get(`${part}/${id}`);
   if (!rec || rec.status !== 'queued') return;
-  await store.set(`${part}/${id}`, { status: 'running', at: now() });
+  const v = rec.v || PROMPT_VERSION[part];
+  await store.set(`${part}/${id}`, { status: 'running', at: now(), v });
   try {
     const result = await work();
-    await store.set(`${part}/${id}`, { status: 'done', at: now(), result });
+    await store.set(`${part}/${id}`, { status: 'done', at: now(), v, result });
   } catch (e) {
     console.error(`${part} failed for ${id}:`, e.message);
-    await store.set(`${part}/${id}`, { status: 'error', at: now(), error: friendly(e) });
+    await store.set(`${part}/${id}`, { status: 'error', at: now(), v, error: friendly(e) });
   }
 }
 

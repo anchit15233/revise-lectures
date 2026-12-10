@@ -1,3 +1,6 @@
+// Bump a part's version when its instructions change, so lectures read before get redone in the new style.
+export const PROMPT_VERSION = { reviews: 1, topics: 2, notes: 2 };
+
 // What we ask Gemini, and the JSON shape we ask for. The checks in checks.mjs and comments.mjs
 // enforce the important rules again in code, so a bad answer can't reach a student.
 
@@ -9,13 +12,13 @@ const obj = (properties, required = Object.keys(properties)) => ({ type: 'object
 export const TOPICS_SCHEMA = obj({
   topics: arr(obj({
     start: S('string', { description: 'When the teacher starts this topic, as M:SS or H:MM:SS from the start of the video' }),
-    title: S('string', { description: 'Short title in the teacher’s own terms, at most 8 words' }),
+    title: S('string', { description: 'Short title in English using the teacher’s own technical terms, at most 8 words' }),
   })),
 });
 export const topicsSystem = (durationText) => `You are given a recorded lecture video that is ${durationText} long.
 List the topics the teacher covers, in order, with the time each one starts.
 Rules:
-- Use the teacher's own terms for each title, at most 8 words. No numbering, no emoji.
+- Write each title in English, at most 8 words, using the teacher's own technical terms. If the teacher speaks Hindi or Hinglish, translate the title into English. No numbering, no emoji.
 - Times must be real moments in this video, written as M:SS or H:MM:SS.
 - One entry per real change of topic. Solved examples or problems the teacher works through count as topics ("Solved problem: …").
 - Roughly one topic every 5 to 12 minutes; a short video may have only 2 or 3.
@@ -39,7 +42,7 @@ export const reviewsPrompt = (comments) => comments.map((c, i) => `${i + 1}. ${c
 // ---------- Exam notes and practice (Gemini watches the video)
 const noteItem = (headKey, headDesc) => obj({
   [headKey]: S('string', { description: headDesc }),
-  said: S('string', { description: 'What the teacher says about it, as close to their exact words as possible' }),
+  said: S('string', { description: 'What the teacher says about it, in simple English, as close to their words as possible (translated if they speak Hindi or Hinglish)' }),
   stressed: arr(S('string'), 'Up to 2 short phrases copied exactly from "said" that the teacher stressed'),
   time: S('string', { description: 'When the teacher says it, M:SS or H:MM:SS' }),
 });
@@ -51,13 +54,16 @@ export const NOTES_SCHEMA = obj({
     question: S('string'),
     options: arr(S('string'), 'Exactly 4 options'),
     answer: S('integer', { description: 'Index 0-3 of the correct option' }),
-    explain: S('string', { description: 'Why, using the teacher’s method and words from this lecture' }),
+    explain: S('string', { description: 'Why, in simple English, using the teacher’s method from this lecture' }),
     time: S('string', { description: 'When the teacher explains this, M:SS or H:MM:SS' }),
   })),
 });
 export const notesSystem = (durationText) => `You are given a recorded lecture video that is ${durationText} long. Make exam revision notes and practice questions for a student who watched it.
 The most important rule: use ONLY what this teacher says or writes in this video.
-- Use the teacher's own words, terms and symbols. Keep their phrasing in "said"; don't polish it into textbook language.
+Language: write everything in clear, simple English that a school student understands easily, even when the teacher speaks Hindi or Hinglish.
+- When the teacher speaks Hindi or Hinglish, translate faithfully into English. Keep the meaning, the order of ideas and the teacher's examples exactly; don't add, drop or improve anything while translating.
+- Keep the teacher's own technical terms, names of laws, symbols and definitions (they are usually already in English). Keep their phrasing in "said" as far as English allows; don't polish it into textbook language.
+- Short sentences. Explain in plain words, but only with what the teacher said.
 - Do NOT add formulas, definitions, facts, units, derivations or examples the teacher did not give, even if they are correct and well known.
 - If the teacher does not cover something, leave it out. An empty list is correct when the lecture has no formulas or definitions.
 - If the teacher makes a slip and corrects it, use the corrected version. Never correct the teacher yourself.
@@ -66,6 +72,7 @@ Sections:
 - definitions: terms, laws and rules the teacher defines.
 - likely: only questions or problem types the teacher calls important, says come in exams, or solves on the board. Put the teacher's reason in "said".
 - practice: 5 to 10 multiple-choice questions that test only what was taught here, each with exactly 4 options and one correct answer. Prefer the kinds of problems the teacher solved. Numbers in options must follow from the teacher's own method. Explain the answer the way the teacher would.
+Questions, options and explanations are also in English.
 Every item needs the time in the video where the teacher covers it.`;
 
 export const durationText = (s) => {

@@ -135,3 +135,28 @@ test('work does nothing unless something was queued', async () => {
   const store = await openStore(env);
   assert.equal(await store.get('notes/lecture0001'), null);
 });
+
+test('lectures read with older instructions get fresh topics and notes; viewer pros/cons are kept', async () => {
+  reset();
+  const h = harness();
+  const store = await openStore(env);
+  // As saved by the first version (no instruction version on the records).
+  await lecture(post('/api/lecture', { url: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
+  await notes(post('/api/notes', { v: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
+  for (const p of ['reviews', 'topics', 'notes']) { const r = await store.get(`${p}/lecture0001`); delete r.v; await store.set(`${p}/lecture0001`, r); }
+
+  let s = await (await status(new Request('http://local/api/status?v=lecture0001'), { env })).json();
+  assert.equal(s.notes, null, 'old notes are hidden so the button shows again');
+  assert.equal(s.topics, null);
+  assert.equal(s.reviews.status, 'done', 'pros/cons instructions did not change');
+
+  const before = h.log.length;
+  await lecture(post('/api/lecture', { url: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
+  s = await (await status(new Request('http://local/api/status?v=lecture0001'), { env })).json();
+  assert.equal(s.topics.status, 'done');
+  assert.equal(h.log.length - before, 1, 'only topics were redone');
+  assert.match(h.log.at(-1).systemInstruction.parts[0].text, /in English/);
+  await notes(post('/api/notes', { v: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
+  assert.match(h.log.at(-1).systemInstruction.parts[0].text, /even when the teacher speaks Hindi or Hinglish/);
+  assert.equal((await store.get('notes/lecture0001')).v, 2);
+});
