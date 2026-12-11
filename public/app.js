@@ -96,11 +96,24 @@ input.addEventListener('input', () => { setFieldError(''); syncGo(); });
 syncGo();
 for (const a of [$('back'), $('problem-back')]) a.addEventListener('click', (e) => { e.preventDefault(); history.pushState('', '', location.pathname); route(); });
 
+// ---------- Notes reader (full screen; the address gets &notes so the phone's back button closes it)
+function openReader() { if (!location.hash.includes('&notes')) location.hash = `v=${S.id}&notes`; }
+function closeReader() { if (location.hash.includes('&notes')) history.back(); else showReader(false); }
+function showReader(on) {
+  const r = $('reader');
+  if (r.hidden === !on) return;
+  r.hidden = !on;
+  document.body.classList.toggle('reading', on);
+  if (on) { foldPlayer(true); r.querySelector('.reader-scroll').scrollTop = 0; $('reader-close').focus({ preventScroll: true }); }
+}
+$('reader-close').addEventListener('click', closeReader);
+$('reader-dl').addEventListener('click', () => savePdf());
+
 // ---------- Routing
 function route() {
   const m = location.hash.match(/v=([A-Za-z0-9_-]{11})/);
-  if (!m) { resetLecture(); show('home'); document.title = 'Studly: exam notes from YouTube lectures'; if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true }); return; }
-  openLecture(m[1]);
+  if (!m) { showReader(false); resetLecture(); show('home'); document.title = 'Studly: exam notes from YouTube lectures'; if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true }); return; }
+  openLecture(m[1]).then(() => showReader(/&notes/.test(location.hash) && S.data?.notes?.status === 'done'));
 }
 window.addEventListener('hashchange', route);
 
@@ -115,7 +128,7 @@ function resetLecture() {
 }
 
 async function openLecture(id) {
-  if (S.id === id && S.data) { show('lecture'); return; }
+  if (S.id === id && S.data) { show('lecture'); if (!/&notes/.test(location.hash)) showReader(false); return; }
   resetLecture();
   S.id = id;
   show('lecture');
@@ -126,6 +139,7 @@ async function openLecture(id) {
     const data = await api('/api/lecture', { url: id });
     if (S.id !== id) return;
     apply(data);
+    if (data.notes) selectTab(/&notes/.test(location.hash) ? 'notes' : S.tab, true);
   } catch (e) {
     if (S.id !== id) return;
     showProblem(e.message);
@@ -205,8 +219,8 @@ function seek(t) {
   S.player.playVideo();
   markPlaying(t);
 }
-function timeLink(t, label, cls) {
-  return el('button', { type: 'button', class: cls ? `ts ${cls}` : 'ts', onclick: () => seek(t), text: label || `at ${formatClock(t)}` });
+function timeLink(t, label, cls, fromReader) {
+  return el('button', { type: 'button', class: cls ? `ts ${cls}` : 'ts', onclick: () => { if (fromReader) closeReader(); seek(t); }, text: label || `at ${formatClock(t)}` });
 }
 
 function markPlaying(forced) {
@@ -360,19 +374,11 @@ function formulaBox(f) {
   return el('div', { class: 'formula' }, f.tex ? mathNode(f.tex, true) : rich(f.formula));
 }
 
-/** A topic that opens in place (Notes tab): number, title and time on the row, the notes inside. */
-function folded(num, title, time, body, open) {
-  return el('details', { class: 'fold', open },
-    el('summary', {}, el('span', { class: 'f-n', text: num }), el('span', { class: 'f-t', text: title }),
-      time ? el('span', { class: 'f-at', text: time }) : null, el('span', { class: 'f-chev', 'aria-hidden': 'true' })),
-    body);
-}
-
 /**
  * The notes as a document, shared by the Notes tab and the PDF. `at(t)` makes the time marker
  * (a tap-to-seek link on screen, plain text in print).
  */
-function notesDoc(n, at, fold = false) {
+function notesDoc(n, at) {
   const box = (kind, label, time, ...kids) => el('div', { class: `box ${kind}` },
     el('div', { class: 'box-top' }, el('span', { class: 'label', text: label }), time === undefined ? null : at(time)), ...kids);
   const section = (s, i) => {
@@ -389,7 +395,7 @@ function notesDoc(n, at, fold = false) {
       else body.push(el('p', { class: 'para' }, p.lead ? el('strong', { text: `${p.lead}: ` }) : null, rich(p.text, p.stressed)));
     }
     const sec = el('section', { class: 'topic', id: `sec-${i + 1}` },
-      el('div', { class: 'topic-head' }, el('h2', { class: fold ? 'sr' : null, text: `${i + 1}. ${s.title}` }), at(s.time)),
+      el('div', { class: 'topic-head' }, el('h2', { text: `${i + 1}. ${s.title}` }), at(s.time)),
       ...body,
       ...s.definitions.map((d) => box('def', 'Definition', d.time, el('p', {}, el('strong', {}, rich(d.term)), ': ', rich(d.meaning)))),
       ...s.formulas.map((f) => box('fml', 'Formula', f.time, formulaBox(f),
@@ -402,17 +408,16 @@ function notesDoc(n, at, fold = false) {
         e.answer ? el('p', { class: 'answer' }, el('strong', { text: 'Answer: ' }), rich(e.answer)) : null)),
       ...s.tips.map((t) => box('tip', 'Teacher’s tip', t.time, el('p', {}, rich(t.text)))),
     );
-    return fold ? folded(String(i + 1), s.title, formatClock(s.time), sec, i === 0) : sec;
+    return sec;
   };
   const allF = n.sections.flatMap((s) => s.formulas);
   const allD = n.sections.flatMap((s) => s.definitions);
   const revision = (allF.length || allD.length || n.likely.length) ? el('section', { class: 'topic revision' },
-    el('div', { class: 'topic-head' }, el('h2', { class: fold ? 'sr' : null, text: 'Quick revision' })),
+    el('div', { class: 'topic-head' }, el('h2', { text: 'Quick revision' })),
     allF.length ? [el('h3', { class: 'sub', text: 'Formulas' }), el('div', { class: 'f-sheet' }, allF.map((f) => el('div', { class: 'f-row' }, formulaBox(f), at(f.time))))] : null,
     allD.length ? [el('h3', { class: 'sub', text: 'Key terms' }), el('ul', { class: 'pts' }, allD.map((d) => el('li', {}, el('strong', {}, rich(d.term)), ': ', rich(d.meaning))))] : null,
     n.likely.length ? [el('h3', { class: 'sub', text: 'Likely in the exam' }), el('ol', { class: 'likely' }, n.likely.map((q) => el('li', {},
       el('div', { class: 'q-line' }, el('span', {}, rich(q.head)), at(q.time)), q.said ? el('p', {}, rich(q.said)) : null)))] : null) : null;
-  if (fold) return [...n.sections.map(section), revision ? folded('', 'Quick revision', '', revision, false) : null];
   const toc = n.sections.length > 1 ? el('nav', { class: 'toc', 'aria-label': 'Contents' }, el('div', { class: 'label', text: 'In this lecture' }),
     el('ol', {}, n.sections.map((s, i) => el('li', {}, el('a', { href: `#sec-${i + 1}`, onclick: (e) => { e.preventDefault(); document.getElementById(`sec-${i + 1}`)?.scrollIntoView({ behavior: 'smooth' }); } },
       el('span', { class: 'n', text: `${i + 1}. ${s.title}` }), el('span', { class: 'at', text: formatClock(s.time) })))),
@@ -432,24 +437,14 @@ function renderNotes(r) {
     el('div', { class: 'notes-top' },
       el('div', { class: 'pdf-card' }, thumb, el('div', { class: 'pdf-info' }, el('h2', { text: 'Exam notes' }),
         el('span', { class: 'meta', text: `${n.sections.length} topic${n.sections.length === 1 ? '' : 's'}${n.likely.length || n.sections.some((x) => x.formulas.length) ? ' · revision sheet' : ''}` }))),
-      el('button', { type: 'button', class: 'primary', onclick: savePdf },
-        el('span', { 'aria-hidden': 'true', class: 'dl' }), 'Download PDF')),
-    el('h2', { class: 'read-here', text: 'Read here' }),
-    el('div', { class: 'doc folds' }, notesDoc(n, (t) => timeLink(t, formatClock(t)), true)),
+      el('button', { type: 'button', class: 'primary', id: 'open-notes', onclick: openReader, text: 'Open notes' })),
   );
-  body.querySelector('.dl').replaceWith(downloadIcon());
+  // The notes themselves live in the full-screen reader, laid out like the PDF. Tapping a time closes it and plays that part.
+  const v = S.data.video;
+  $('reader-body').replaceChildren(
+    el('header', { class: 'sheet-head' }, el('h1', { text: v.title }), el('p', { class: 'meta', text: [v.channel, formatClock(v.duration)].filter(Boolean).join(' · ') })),
+    el('div', { class: 'doc' }, notesDoc(n, (t) => timeLink(t, formatClock(t), null, true))));
 }
-function downloadIcon() {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('width', '18'); svg.setAttribute('height', '18'); svg.setAttribute('viewBox', '0 0 18 18'); svg.setAttribute('aria-hidden', 'true');
-  const p = document.createElementNS(ns, 'path');
-  p.setAttribute('d', 'M9 2.5v9M5 7.5l4 4 4-4M3 15h12'); p.setAttribute('stroke', '#fff'); p.setAttribute('stroke-width', '1.8');
-  p.setAttribute('fill', 'none'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
-  svg.append(p);
-  return svg;
-}
-
 function savePdf() {
   const n = S.data.notes.result;
   const v = S.data.video;

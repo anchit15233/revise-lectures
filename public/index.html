@@ -107,6 +107,16 @@
   </main>
 </div>
 
+<!-- Notes reader: opens full screen from the Notes tab -->
+<div id="reader" class="reader" role="dialog" aria-modal="true" aria-labelledby="reader-title" hidden>
+  <header class="reader-bar">
+    <button type="button" id="reader-close" class="icon-btn" aria-label="Close notes"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M14 4l-7 7 7 7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <span id="reader-title" class="reader-title">Exam notes</span>
+    <button type="button" id="reader-dl" class="reader-dl">Download</button>
+  </header>
+  <div class="reader-scroll"><article class="sheet"><div id="reader-body"></div></article></div>
+</div>
+
 <!-- Only used when saving the notes as PDF -->
 <div id="print" aria-hidden="true"></div>
 </body>
