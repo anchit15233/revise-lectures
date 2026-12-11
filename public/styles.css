@@ -281,3 +281,11 @@ body.reading{overflow:hidden}
 .sheet .toc{background:var(--paper)}
 .sheet .topic{scroll-margin-top:12px}
 .reader-bar .icon-btn{border:0;background:none;padding:0;cursor:pointer}
+
+/* Notes made in parts: the reader ends with a quiet line while the rest is made */
+.more-coming{display:flex;align-items:center;gap:10px;margin:28px 0 8px;font-size:14px;color:var(--muted)}
+.more-coming .dot{width:8px;height:8px;border-radius:50%;background:var(--ink);opacity:.35;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.9}}
+@media (prefers-reduced-motion:reduce){.more-coming .dot{animation:none}}
+.reader-dl[hidden]{display:none}
+@media print{.more-coming{display:none}}
