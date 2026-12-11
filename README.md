@@ -30,8 +30,19 @@ Environment variables (Site configuration → Environment variables):
 | `GEMINI_FALLBACK_MODEL` | no | blank = newest Flash-Lite found automatically; `none` = no fallback |
 | `DAILY_LIMIT` | no | new lectures per visitor per day, default 30 (`0` = no limit). Lectures already made are free |
 | `NOTES_PARALLEL` | no | how many parts of the notes are made at the same time, default 5 |
+| `EXPORT_PASSWORD` | for the usage log | password for downloading the usage log (8+ characters) |
 
 Build settings: none needed. `netlify.toml` sets the publish folder (`public`), functions folder and security headers. Netlify installs `@netlify/blobs` from `package.json` automatically.
+
+## Usage log (anonymous)
+
+Each device gets a random id (no name, email, phone or IP address is kept). Key steps write one row to Netlify Blobs:
+`visit`, `link_pasted` (a lecture opened), `lecture_error`, `topics_seen`, `notes_requested`, `notes_opened`, `pdf_downloaded`, `practice_done` (with score and total).
+
+- **Download:** open `/api/export`, enter any user name and the `EXPORT_PASSWORD`. You get `studly-usage-<date>.csv`, oldest first.
+- **Columns:** `time_utc, date_ist, time_ist, user_id, session_id, visit_no, event, lecture_id, lecture_title, source, score, total, device`. `visit_no` counts visits from that device (2+ means a return), `source` is the first tagged link the device came from.
+- **Tagged links:** `/?src=instagram`, `/?src=reddit`, `/?src=whatsapp` (any short lowercase word works). The tag is removed from the address bar so shared links don't carry it. No tag = `direct`.
+- **Leave yourself out:** open `/?notrack=1` once on each of your own devices (`/?notrack=0` undoes it).
 
 ## Run and test locally
 

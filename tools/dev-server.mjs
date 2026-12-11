@@ -17,6 +17,8 @@ const routes = {
   '/api/notes': () => import('../netlify/functions/notes.mjs'),
   '/api/status': () => import('../netlify/functions/status.mjs'),
   '/api/work': () => import('../netlify/functions/work.mjs'),
+  '/api/track': () => import('../netlify/functions/track.mjs'),
+  '/api/export': () => import('../netlify/functions/export.mjs'),
 };
 
 export function start({ port = Number(process.env.PORT) || 8888, fetchImpl = fetch, env = process.env } = {}) {

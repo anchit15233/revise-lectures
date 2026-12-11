@@ -1,5 +1,6 @@
 // Where results live between requests: Netlify Blobs on Netlify, an in-memory map locally and in tests.
-// Keys: video/<id>, reviews/<id>, topics/<id>, notes/<id>, usage/<yyyy-mm-dd>/<ip>.
+// Keys: video/<id>, reviews/<id>, topics/<id>, notes/<id>, usage/<yyyy-mm-dd>/<ip>,
+// events/<yyyy-mm-dd>/<time>-<random> (the anonymous usage log, one blob per event so writes never clash).
 
 const memory = new Map();
 
@@ -8,6 +9,7 @@ function memoryStore() {
     async get(key) { return memory.has(key) ? structuredClone(memory.get(key)) : null; },
     async set(key, value) { memory.set(key, structuredClone(value)); },
     async delete(key) { memory.delete(key); },
+    async list(prefix) { return [...memory.keys()].filter((k) => k.startsWith(prefix)).sort(); },
   };
 }
 
@@ -21,6 +23,7 @@ export async function openStore(env = process.env) {
     async get(key) { return s.get(key, { type: 'json' }); },
     async set(key, value) { await s.setJSON(key, value); },
     async delete(key) { await s.delete(key); },
+    async list(prefix) { const { blobs } = await s.list({ prefix }); return blobs.map((b) => b.key).sort(); },
   };
   return cached;
 }
