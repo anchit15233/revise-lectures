@@ -4,7 +4,8 @@ import { HttpError } from './http.mjs';
 import { callJson } from './gemini.mjs';
 import { fetchComments } from './youtube.mjs';
 import { usefulComments, checkReviews, MIN_USEFUL } from './comments.mjs';
-import { checkTopics, checkNotes, framesPerSecond, MIN_PRACTICE } from './checks.mjs';
+import { checkTopics, checkNotes, framesPerSecond, planChunks, alignClipTimes, mergeNotes, keepInClip, MIN_PRACTICE } from './checks.mjs';
+import { formatClock } from '../../public/lib/time.js';
 import { TOPICS_SCHEMA, topicsSystem, REVIEWS_SCHEMA, reviewsSystem, reviewsPrompt, NOTES_SCHEMA, notesSystem, durationText } from './prompts.mjs';
 import { needsStart, isOutdated } from './store.mjs';
 import { PROMPT_VERSION } from './prompts.mjs';
@@ -16,7 +17,7 @@ export async function stateOf(store, id) {
   const [video, reviews, topics, notes] = await Promise.all(['video', ...PARTS].map((k) => store.get(`${k}/${id}`)));
   if (!video) return null;
   // A result made with older instructions is hidden, so the page offers to make it again.
-  const pub = (r, part) => (r && !isOutdated(r, PROMPT_VERSION[part]) ? { status: r.status, ...(r.result !== undefined ? { result: r.result } : {}), ...(r.error ? { error: r.error } : {}) } : null);
+  const pub = (r, part) => (r && !isOutdated(r, PROMPT_VERSION[part]) ? { status: r.status, ...(r.result !== undefined ? { result: r.result } : {}), ...(r.progress ? { progress: r.progress } : {}), ...(r.error ? { error: r.error } : {}) } : null);
   const { channelId, ...v } = video;
   return { video: v, reviews: pub(reviews, 'reviews'), topics: pub(topics, 'topics'), notes: pub(notes, 'notes') };
 }
@@ -49,17 +50,30 @@ export async function queueParts(store, id, parts, { ip = '', limit = 30, now = 
 
 const friendly = (e) => (e instanceof HttpError ? e.message : 'Something went wrong while reading this lecture.');
 
-/** Runs one part if it is still queued; saves running → done / error. */
+/**
+ * Runs one part if it is still queued; saves running → done / error. `work(progress)` may call
+ * progress(partialResult, { done, total }) to show what is ready so far while it keeps running.
+ */
 async function runPart(store, id, part, work, now) {
   const rec = await store.get(`${part}/${id}`);
   if (!rec || rec.status !== 'queued') return;
   const v = rec.v || PROMPT_VERSION[part];
+  const began = Date.now();
   await store.set(`${part}/${id}`, { status: 'running', at: now(), v });
+  let saving = Promise.resolve();
+  let finished = false;
+  const progress = (result, p) => {
+    saving = saving.then(() => (finished ? null : store.set(`${part}/${id}`, { status: 'running', at: now(), v, progress: p, ...(result ? { result } : {}) }))).catch(() => {});
+    return saving;
+  };
   try {
-    const result = await work();
+    const result = await work(progress);
+    finished = true; await saving;
     await store.set(`${part}/${id}`, { status: 'done', at: now(), v, result });
+    console.log(`timing ${part} ${id} done in ${Math.round((Date.now() - began) / 100) / 10}s`);
   } catch (e) {
-    console.error(`${part} failed for ${id}:`, e.message);
+    finished = true; await saving;
+    console.error(`${part} failed for ${id} after ${Math.round((Date.now() - began) / 1000)}s:`, e.message);
     await store.set(`${part}/${id}`, { status: 'error', at: now(), v, error: friendly(e) });
   }
 }
@@ -73,34 +87,98 @@ export async function makeReviews(video, env, fetchImpl) {
   if (useful.length < MIN_USEFUL) return { kind: 'few', basedOn: useful.length };
   const answer = await callJson({
     env, fetchImpl, system: reviewsSystem, parts: [{ text: reviewsPrompt(useful) }],
-    schema: REVIEWS_SCHEMA, maxTokens: 4096, timeoutMs: 90_000,
+    schema: REVIEWS_SCHEMA, maxTokens: 4096, timeoutMs: 90_000, preferLite: true, label: 'reviews',
   });
   const { pros, cons } = checkReviews(answer, useful.length);
   return { kind: 'points', basedOn: useful.length, pros, cons };
 }
 
-function videoPart(video, kind) {
-  return { file_data: { file_uri: youtubeUrl(video.id) }, video_metadata: { fps: framesPerSecond(video.duration, kind) } };
+function videoPart(video, kind, clip = null) {
+  // Same frames per second as one request for the whole lecture would get, so the parts together
+  // send Gemini no more than before (and stay inside the per-minute token limit).
+  const meta = { fps: framesPerSecond(video.duration, kind) };
+  if (clip && (clip.start > 0 || clip.end < video.duration)) { meta.start_offset = `${clip.start}s`; meta.end_offset = `${clip.end}s`; }
+  return { file_data: { file_uri: youtubeUrl(video.id) }, video_metadata: meta };
 }
 
 export async function makeTopics(video, env, fetchImpl) {
   const answer = await callJson({
     env, fetchImpl, system: topicsSystem(durationText(video.duration)),
     parts: [videoPart(video, 'topics'), { text: 'List the topics with their start times.' }],
-    schema: TOPICS_SCHEMA, maxTokens: 8192, timeoutMs: 6 * 60_000, mediaResolution: 'MEDIA_RESOLUTION_LOW',
+    schema: TOPICS_SCHEMA, maxTokens: 8192, timeoutMs: 6 * 60_000, mediaResolution: 'MEDIA_RESOLUTION_LOW', label: 'topics',
   });
   const topics = checkTopics(answer, video.duration);
   if (!topics.length) throw new HttpError(422, 'We couldn’t find clear topics in this lecture.');
   return topics;
 }
 
-export async function makeNotes(video, env, fetchImpl) {
+// How many parts of the notes are asked for at the same time (free Gemini allows ~10 requests a minute).
+const NOTES_PARALLEL = 5;
+const NOTES_DEADLINE_MS = 13 * 60_000; // the background function may run 15 minutes
+
+/** Practice questions asked of each part, so the whole lecture gets about 6 to 10. */
+export function practiceAsk(parts) {
+  if (parts <= 1) return '5 to 10';
+  const lo = Math.max(1, Math.floor(6 / parts)); const hi = Math.max(2, Math.ceil(10 / parts));
+  return lo === hi ? String(lo) : `${lo} to ${hi}`;
+}
+
+/** Notes for one stretch of the lecture (or the whole of a short one), checked. Cached per part, so a retry redoes only failed parts. */
+async function notesPart(video, clip, total, ctx) {
+  const { env, fetchImpl, store, deadlineAt, topics } = ctx;
+  const key = `notes-part/${video.id}/${PROMPT_VERSION.notes}/${clip.start}-${clip.end}`;
+  const kept = store && (await store.get(key));
+  if (kept) return kept;
+  const whole = total === 1;
+  const inClip = whole ? [] : topics.filter((t, i) => t.start < clip.end && (topics[i + 1]?.start ?? Infinity) > clip.start).map((t) => t.title);
   const answer = await callJson({
-    env, fetchImpl, system: notesSystem(durationText(video.duration)),
-    parts: [videoPart(video, 'notes'), { text: 'Make the exam notes and practice questions from this lecture only.' }],
-    schema: NOTES_SCHEMA, maxTokens: 60_000, timeoutMs: 12 * 60_000, mediaResolution: 'MEDIA_RESOLUTION_LOW',
+    env, fetchImpl,
+    system: notesSystem(durationText(video.duration), whole ? null : { from: formatClock(clip.start), to: formatClock(clip.end), topics: inClip, practice: practiceAsk(total) }),
+    parts: [videoPart(video, 'notes', whole ? null : clip), { text: whole ? 'Make the exam notes and practice questions from this lecture only.' : `Make the exam notes and practice questions from this part of the lecture only (${formatClock(clip.start)} to ${formatClock(clip.end)}).` }],
+    schema: NOTES_SCHEMA, maxTokens: 60_000, deadlineAt, mediaResolution: 'MEDIA_RESOLUTION_LOW', label: `notes ${clip.start}-${clip.end}`,
   });
-  const notes = checkNotes(answer, video.duration);
+  let checked = checkNotes(whole ? answer : alignClipTimes(answer, clip.start, clip.end), video.duration);
+  // Each part keeps only what falls in its own stretch, so nothing is written twice by two parts.
+  if (!whole) {
+    const carried = [...topics].reverse().find((t) => t.start < clip.start - 60)?.start ?? null;
+    checked = keepInClip(checked, clip, carried);
+  }
+  if (store) await store.set(key, checked);
+  return checked;
+}
+
+/**
+ * Exam notes and practice, made part by part along the topic list, up to NOTES_PARALLEL parts at a
+ * time. progress(partial, { done, total }) gets the notes of the parts ready so far from the start
+ * of the lecture, so a student can begin reading while the rest is made.
+ */
+export async function makeNotes(video, env, fetchImpl, { store = null, topics = [], progress = () => {}, parallel } = {}) {
+  const deadlineAt = Date.now() + NOTES_DEADLINE_MS;
+  const clips = planChunks(topics, video.duration);
+  const results = new Array(clips.length).fill(null);
+  const width = Math.max(1, Number(parallel || env.NOTES_PARALLEL) || NOTES_PARALLEL);
+  const ctx = { env, fetchImpl, store, deadlineAt, topics: [...topics].sort((a, b) => a.start - b.start) };
+  let next = 0; let done = 0; let failure = null;
+  const report = () => {
+    let k = 0;
+    while (k < results.length && results[k]) k += 1;
+    const partial = k ? mergeNotes(results.slice(0, k)) : null;
+    return progress(partial && k < results.length ? partial : null, { done, total: clips.length });
+  };
+  if (clips.length > 1) await report();
+  const worker = async () => {
+    while (next < clips.length && !failure) {
+      const i = next++;
+      try {
+        results[i] = await notesPart(video, clips[i], clips.length, ctx);
+        done += 1;
+        if (clips.length > 1) await report();
+      } catch (e) { failure = failure || e; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, clips.length) }, worker));
+  if (failure) throw failure;
+  const notes = mergeNotes(results);
   const empty = !notes.sections.length && !notes.practice.length;
   if (empty) throw new HttpError(422, 'This video doesn’t seem to teach anything we can make notes from.');
   notes.fewQuestions = notes.practice.length < MIN_PRACTICE;
@@ -117,6 +195,8 @@ export async function runJob(store, id, part, { env = process.env, fetchImpl = f
       runPart(store, id, 'topics', () => makeTopics(video, env, fetchImpl), now),
     ]);
   } else if (part === 'notes') {
-    await runPart(store, id, 'notes', () => makeNotes(video, env, fetchImpl), now);
+    const topics = await store.get(`topics/${id}`);
+    const list = topics?.status === 'done' && Array.isArray(topics.result) ? topics.result : [];
+    await runPart(store, id, 'notes', (progress) => makeNotes(video, env, fetchImpl, { store, topics: list, progress }), now);
   }
 }

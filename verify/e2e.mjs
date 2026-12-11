@@ -10,7 +10,11 @@ const env = { ...process.env, LECTURE_STORE: 'memory', YOUTUBE_API_KEY: 'yt-test
 const upstream = makeFetch({});
 const delayed = async (url, init) => {
   const u = String(url);
-  if (u.includes('generativelanguage') && init?.body && /complete study notes/.test(init.body)) await new Promise((r) => setTimeout(r, 2500));
+  // Notes come in parts; later parts take longer, so the first ones can be read while the rest are made.
+  if (u.includes('generativelanguage') && init?.body && /complete study notes/.test(init.body)) {
+    const off = parseInt(JSON.parse(init.body).contents[0].parts[0].video_metadata.start_offset || '0', 10);
+    await new Promise((r) => setTimeout(r, 1500 + off * 1.5));
+  }
   if (u.includes('generativelanguage') && init?.body && /List the topics/.test(init.body)) await new Promise((r) => setTimeout(r, 4000));
   return upstream(url, init);
 };
@@ -83,6 +87,19 @@ ok(await page.isHidden('#cta'), 'button gone once notes start');
 await page.waitForTimeout(500);
 await shot(page, '06-notes-making');
 await page.waitForSelector('#open-notes', { timeout: 15000 });
+ok((await page.textContent('#open-notes')) === 'Start reading', 'first parts readable while the rest are made');
+ok((await page.textContent('.pdf-info .meta')).includes('ready'), 'shows how much is ready');
+await page.waitForTimeout(300);
+await shot(page, '06b-notes-partial');
+await page.click('#open-notes');
+await page.waitForSelector('#reader:not([hidden])');
+ok(await page.isVisible('#reader .more-coming'), 'reader says the rest is coming');
+ok(await page.isHidden('#reader-dl'), 'no download until all notes are ready');
+await page.waitForTimeout(300);
+await shot(page, '08b-notes-reader-partial');
+await page.click('#reader-close');
+await page.waitForSelector('#reader', { state: 'hidden' });
+await page.waitForFunction(() => document.querySelector('#open-notes')?.textContent === 'Open notes', null, { timeout: 15000 });
 await page.waitForTimeout(400);
 await shot(page, '07-notes');
 ok(await page.isHidden('#reader'), 'notes tab: just the PDF card and Open notes');

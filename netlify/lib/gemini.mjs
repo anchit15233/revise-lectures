@@ -140,9 +140,13 @@ export async function callJson(opts) {
       if (!model || tried.includes(model)) continue;
       if (deadline - Date.now() < 1_500) break;
       tried.push(model);
+      const began = Date.now();
       try {
-        return await callModel({ ...opts, model, deadline });
+        const answer = await callModel({ ...opts, model, deadline });
+        console.log(`timing gemini ${opts.label || 'call'} ${model} ${Math.round((Date.now() - began) / 100) / 10}s`);
+        return answer;
       } catch (e) {
+        console.log(`timing gemini ${opts.label || 'call'} ${model} failed ${e.status || ''} after ${Math.round((Date.now() - began) / 100) / 10}s`);
         if (e.status === 429) {
           const rl = e.extra?.rateLimit || {};
           resting.set(model, Date.now() + (rl.daily ? 3_600_000 : Math.max(20_000, (rl.retryAfter || 0) * 1000)));

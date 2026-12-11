@@ -113,7 +113,7 @@ $('reader-dl').addEventListener('click', () => savePdf());
 function route() {
   const m = location.hash.match(/v=([A-Za-z0-9_-]{11})/);
   if (!m) { showReader(false); resetLecture(); show('home'); document.title = 'Studly: exam notes from YouTube lectures'; if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true }); return; }
-  openLecture(m[1]).then(() => showReader(/&notes/.test(location.hash) && S.data?.notes?.status === 'done'));
+  openLecture(m[1]).then(() => showReader(/&notes/.test(location.hash) && !!S.data?.notes?.result));
 }
 window.addEventListener('hashchange', route);
 
@@ -303,7 +303,7 @@ function renderNotesState() {
   $('cta').hidden = started || !topicsReady;
   if (!$('cta').hidden) { $('make-notes').disabled = false; $('cta').querySelector('.meta').textContent = 'Takes a few minutes'; }
   if (!started) { selectTab('overview', true); return; }
-  if (n.status === 'done') needKatex();
+  if (n.result) needKatex();
   renderNotes(n);
   renderPractice(n);
 }
@@ -355,9 +355,13 @@ function making(r) {
     el('span', { class: 'est-time', text: m.clock }));
 }
 // The bar is an estimate (the server doesn't report progress): it eases towards 90% and waits there until the notes arrive.
+// When the notes are made in parts, the parts already done set the bar's floor.
 function makingNow() {
   const secs = Math.max(0, Math.floor((Date.now() - S.makingSince) / 1000));
-  return { pct: Math.round(90 * (1 - Math.exp(-secs / 110))), clock: formatClock(secs) };
+  const p = S.data?.notes?.progress;
+  const est = 90 * (1 - Math.exp(-secs / 70));
+  const real = p?.total > 1 ? (95 * p.done) / p.total : 0;
+  return { pct: Math.round(Math.min(95, Math.max(est, real))), clock: formatClock(secs) };
 }
 function startMakingTick() {
   if (S.mkTick) return;
@@ -378,7 +382,7 @@ function formulaBox(f) {
  * The notes as a document, shared by the Notes tab and the PDF. `at(t)` makes the time marker
  * (a tap-to-seek link on screen, plain text in print).
  */
-function notesDoc(n, at) {
+function notesDoc(n, at, partial = false) {
   const box = (kind, label, time, ...kids) => el('div', { class: `box ${kind}` },
     el('div', { class: 'box-top' }, el('span', { class: 'label', text: label }), time === undefined ? null : at(time)), ...kids);
   const section = (s, i) => {
@@ -412,7 +416,7 @@ function notesDoc(n, at) {
   };
   const allF = n.sections.flatMap((s) => s.formulas);
   const allD = n.sections.flatMap((s) => s.definitions);
-  const revision = (allF.length || allD.length || n.likely.length) ? el('section', { class: 'topic revision' },
+  const revision = !partial && (allF.length || allD.length || n.likely.length) ? el('section', { class: 'topic revision' },
     el('div', { class: 'topic-head' }, el('h2', { text: 'Quick revision' })),
     allF.length ? [el('h3', { class: 'sub', text: 'Formulas' }), el('div', { class: 'f-sheet' }, allF.map((f) => el('div', { class: 'f-row' }, formulaBox(f), at(f.time))))] : null,
     allD.length ? [el('h3', { class: 'sub', text: 'Key terms' }), el('ul', { class: 'pts' }, allD.map((d) => el('li', {}, el('strong', {}, rich(d.term)), ': ', rich(d.meaning))))] : null,
@@ -422,7 +426,8 @@ function notesDoc(n, at) {
     el('ol', {}, n.sections.map((s, i) => el('li', {}, el('a', { href: `#sec-${i + 1}`, onclick: (e) => { e.preventDefault(); document.getElementById(`sec-${i + 1}`)?.scrollIntoView({ behavior: 'smooth' }); } },
       el('span', { class: 'n', text: `${i + 1}. ${s.title}` }), el('span', { class: 'at', text: formatClock(s.time) })))),
     revision ? el('li', { class: 'rev' }, el('a', { href: '#rev', onclick: (e) => { e.preventDefault(); revision.scrollIntoView({ behavior: 'smooth' }); } }, el('span', { class: 'n', text: 'Quick revision' }))) : null)) : null;
-  return [toc, ...n.sections.map(section), revision];
+  const more = partial ? el('p', { class: 'more-coming' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), 'Making the rest of the notes…') : null;
+  return [toc, ...n.sections.map(section), revision, more];
 }
 
 function renderNotes(r) {
@@ -430,22 +435,28 @@ function renderNotes(r) {
   if (S.renderedNotes === key) return;
   S.renderedNotes = key;
   const body = $('notes-body');
-  if (r.status !== 'done') { body.replaceChildren(making(r)); return; }
+  const partial = busy(r) && r.result?.sections?.length > 0;
+  $('reader-dl').hidden = r.status !== 'done';
+  if (r.status !== 'done' && !partial) { body.replaceChildren(making(r)); return; }
+  if (partial) { if (!S.makingSince) S.makingSince = Date.now(); startMakingTick(); }
   const n = r.result;
   const thumb = el('div', { class: 'pdf-thumb', 'aria-hidden': 'true' }, el('i', { class: 'h' }), el('i'), el('i'), el('i', { class: 'm' }), el('i'), el('i', { class: 'f' }), el('i', { class: 's' }));
   body.replaceChildren(
     el('div', { class: 'notes-top' },
       el('div', { class: 'pdf-card' }, thumb, el('div', { class: 'pdf-info' }, el('h2', { text: 'Exam notes' }),
-        el('span', { class: 'meta', text: `${n.sections.length} topic${n.sections.length === 1 ? '' : 's'}${n.likely.length || n.sections.some((x) => x.formulas.length) ? ' · revision sheet' : ''}` }))),
-      el('button', { type: 'button', class: 'primary', id: 'open-notes', onclick: openReader, text: 'Open notes' })),
+        el('span', { class: 'meta', text: partial ? `${n.sections.length} topic${n.sections.length === 1 ? '' : 's'} ready · more coming`
+          : `${n.sections.length} topic${n.sections.length === 1 ? '' : 's'}${n.likely.length || n.sections.some((x) => x.formulas.length) ? ' · revision sheet' : ''}` }))),
+      partial ? el('div', { class: 'est', role: 'progressbar', 'aria-label': 'Making the rest of the notes' }, el('div', { class: 'est-fill', style: `width:${makingNow().pct}%` })) : null,
+      el('button', { type: 'button', class: 'primary', id: 'open-notes', onclick: openReader, text: partial ? 'Start reading' : 'Open notes' })),
   );
   // The notes themselves live in the full-screen reader, laid out like the PDF. Tapping a time closes it and plays that part.
   const v = S.data.video;
   $('reader-body').replaceChildren(
     el('header', { class: 'sheet-head' }, el('h1', { text: v.title }), el('p', { class: 'meta', text: [v.channel, formatClock(v.duration)].filter(Boolean).join(' · ') })),
-    el('div', { class: 'doc' }, notesDoc(n, (t) => timeLink(t, formatClock(t), null, true))));
+    el('div', { class: 'doc' }, notesDoc(n, (t) => timeLink(t, formatClock(t), null, true), partial)));
 }
 function savePdf() {
+  if (S.data?.notes?.status !== 'done') return;
   const n = S.data.notes.result;
   const v = S.data.video;
   const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });

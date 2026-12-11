@@ -41,12 +41,22 @@ export function makeFetch({ gemini = {}, log = [] } = {}) {
       const sys = body.systemInstruction.parts[0].text;
       const kind = /viewer comments/.test(sys) ? 'reviews' : /complete study notes/.test(sys) ? 'notes' : 'topics';
       const model = decodeURIComponent(u.pathname.split('/models/')[1] || '').split(':')[0];
-      const answer = (typeof gemini[kind] === 'function' ? gemini[kind](body, model) : gemini[kind]) ?? DEFAULT_ANSWERS[kind];
+      let answer = (typeof gemini[kind] === 'function' ? gemini[kind](body, model) : gemini[kind]) ?? DEFAULT_ANSWERS[kind];
+      if (kind === 'notes' && answer === DEFAULT_ANSWERS.notes) answer = clipOf(answer, body.contents[0].parts[0].video_metadata);
       if (answer instanceof Response) return answer;
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] }, finishReason: 'STOP' }] });
     }
     throw new Error(`unexpected fetch ${url}`);
   };
+}
+
+// Notes asked for one part of the video (start_offset/end_offset) cover only what falls in that part, like Gemini's would.
+const secs = (t) => { const p = String(t).split(':').map(Number); return p.reduce((a, b) => a * 60 + b, 0); };
+export function clipOf(notes, meta = {}) {
+  if (!meta.start_offset) return notes;
+  const [a, b] = [parseInt(meta.start_offset, 10), parseInt(meta.end_offset, 10)];
+  const inside = (x) => { const s = secs(x.time); return s >= a && s < b; };
+  return { sections: notes.sections.filter(inside), likely: notes.likely.filter(inside), practice: notes.practice.filter(inside) };
 }
 
 // Comment numbers below refer to the useful comments list (spam removed), 1-based:

@@ -57,7 +57,12 @@ test('full flow: overview first, notes only when asked, results cached', async (
   assert.equal(n.result.sections[2].formulas[0].time, 1270);
   assert.equal(n.result.sections[2].formulas[0].tex, 'F = \\frac{k\\,q_1 q_2}{r^2}');
   assert.equal(n.result.fewQuestions, false);
-  assert.equal(h.log.at(-1).contents[0].parts[0].video_metadata.fps, 0.56); // (300000/4360 - 32)/66 = 0.557
+  const parts = h.log.filter((b) => /complete study notes/.test(b.systemInstruction.parts[0].text));
+  assert.equal(parts.length, 6, 'notes made in 6 parts along the topics');
+  assert.deepEqual(parts.map((b) => b.contents[0].parts[0].video_metadata.start_offset).sort((x, y) => parseInt(x, 10) - parseInt(y, 10)),
+    ['0s', '730s', '1882s', '2405s', '3090s', '3795s']);
+  assert.equal(parts[0].contents[0].parts[0].video_metadata.fps, 0.56, 'same frames as one whole-lecture request: (300000/4360 - 32)/66 = 0.557');
+  assert.match(parts[0].systemInstruction.parts[0].text, /one part of a recorded lecture/);
 });
 
 test('opening the same lecture again reuses everything (no new AI calls)', async () => {
@@ -160,6 +165,6 @@ test('lectures read with older instructions get fresh topics and notes; viewer p
   assert.equal(h.log.length - before, 1, 'only topics were redone');
   assert.match(h.log.at(-1).systemInstruction.parts[0].text, /in English/);
   await notes(post('/api/notes', { v: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
-  assert.match(h.log.at(-1).systemInstruction.parts[0].text, /even when the teacher speaks Hindi or Hinglish/);
+  assert.match(h.log.find((b) => /complete study notes/.test(b.systemInstruction.parts[0].text)).systemInstruction.parts[0].text, /even when the teacher speaks Hindi or Hinglish/);
   assert.equal((await store.get('notes/lecture0001')).v, 4);
 });

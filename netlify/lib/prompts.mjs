@@ -76,7 +76,13 @@ export const NOTES_SCHEMA = obj({
     time: TIME('explains this'),
   })),
 });
-export const notesSystem = (durationText) => `You are given a recorded lecture video that is ${durationText} long. Write complete study notes for a student, so that reading them teaches everything this lecture teaches, then practice questions.
+/**
+ * clip (optional): { from, to, topics, practice } when the notes are made part by part. from/to are
+ * clock times in the whole lecture, topics the titles already found in that stretch, practice e.g. "1 to 3".
+ */
+export const notesSystem = (durationText, clip = null) => `${clip
+    ? `You are given one part of a recorded lecture: the stretch from ${clip.from} to ${clip.to} of a lecture that is ${durationText} long. Other parts are written separately. Write complete study notes for a student for this part only, so that reading them teaches everything taught in this part, then practice questions on this part.${clip.topics?.length ? `\nThe topics in this part, as already listed for the student: ${clip.topics.map((t) => `"${t}"`).join(', ')}. Use these as section titles where they fit. Start right at ${clip.from} and stop at ${clip.to}, even mid-topic.` : ''}\nTimes: give every time as the position in the whole lecture (between ${clip.from} and ${clip.to}), not counted from the start of this part.`
+    : `You are given a recorded lecture video that is ${durationText} long. Write complete study notes for a student, so that reading them teaches everything this lecture teaches, then practice questions.`}
 The most important rule: use ONLY what this teacher says, writes or shows in this video.
 Language: write everything in clear, simple English that a school student understands easily, even when the teacher speaks Hindi or Hinglish.
 - When the teacher speaks Hindi or Hinglish, translate faithfully into English. Keep the meaning, the order of ideas and the teacher's examples exactly; don't add, drop or improve anything while translating.
@@ -91,7 +97,7 @@ Depth: these are full notes, not a summary.
 - An empty list is correct when a section has no formulas, examples or tips.
 Other parts:
 - likely: only questions or problem types the teacher calls important, says come in exams, or solves on the board. Put the teacher's reason in "said".
-- practice: 5 to 10 multiple-choice questions that test only what was taught here, each with exactly 4 options and one correct answer. Prefer the kinds of problems the teacher solved. Numbers in options must follow from the teacher's own method. Explain the answer the way the teacher would.
+- practice: ${clip?.practice || '5 to 10'} multiple-choice questions that test only what was taught here, each with exactly 4 options and one correct answer. Prefer the kinds of problems the teacher solved. Numbers in options must follow from the teacher's own method. Explain the answer the way the teacher would.
 Maths: everywhere except the plain "formula" field, write maths as LaTeX between single dollar signs, e.g. $q = ne$, $9 \\times 10^{9}$, $\\frac{1}{4\\pi\\varepsilon_0}$. Plain words stay outside the dollar signs. In "tex" and "symbol", give LaTeX without dollar signs.
 Every item needs the time in the video where the teacher covers it.`;
 
