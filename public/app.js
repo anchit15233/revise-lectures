@@ -1,5 +1,8 @@
 import { parseVideoId, formatClock, currentTopicIndex } from './lib/time.js';
 import { splitHighlights, basedOnText, scoreText, pdfTitle, splitMath } from './lib/format.js';
+import { startTracking, track } from './lib/track.js';
+
+startTracking();
 
 // Maths typesetting (KaTeX, served from /vendor). Loaded only when notes or practice are shown.
 let K = null;
@@ -104,7 +107,7 @@ function showReader(on) {
   if (r.hidden === !on) return;
   r.hidden = !on;
   document.body.classList.toggle('reading', on);
-  if (on) { foldPlayer(true); r.querySelector('.reader-scroll').scrollTop = 0; $('reader-close').focus({ preventScroll: true }); }
+  if (on) { track('notes_opened', { video: S.id }); foldPlayer(true); r.querySelector('.reader-scroll').scrollTop = 0; $('reader-close').focus({ preventScroll: true }); }
 }
 $('reader-close').addEventListener('click', closeReader);
 $('reader-dl').addEventListener('click', () => savePdf());
@@ -138,10 +141,12 @@ async function openLecture(id) {
   try {
     const data = await api('/api/lecture', { url: id });
     if (S.id !== id) return;
+    track('link_pasted', { video: id }, `open:${id}`);
     apply(data);
     if (data.notes) selectTab(/&notes/.test(location.hash) ? 'notes' : S.tab, true);
   } catch (e) {
     if (S.id !== id) return;
+    track('lecture_error', { video: id });
     showProblem(e.message);
   }
 }
@@ -281,6 +286,7 @@ function renderTopics(r) {
   note.textContent = '';
   if (!r || busy(r)) { note.textContent = 'Marking topics… about a minute'; list.replaceChildren(...skeleton([210, 170, 240, 190])); return; }
   if (r.status === 'error') { list.replaceChildren(el('li', {}, retryBox(r.error, retryOverview))); return; }
+  track('topics_seen', { video: S.id }, `topics:${S.id}`);
   list.replaceChildren(...r.result.map((t) => el('li', {}, el('a', { href: `https://www.youtube.com/watch?v=${S.id}&t=${t.start}s`, onclick: (e) => { e.preventDefault(); seek(t.start); } },
     el('span', { class: 't', text: formatClock(t.start) }), el('span', { class: 'n', text: t.title })))));
   markPlaying();
@@ -290,6 +296,7 @@ function renderTopics(r) {
 $('make-notes').addEventListener('click', async () => {
   const b = $('make-notes');
   b.disabled = true;
+  track('notes_requested', { video: S.id });
   try { apply(await api('/api/notes', { v: S.id })); selectTab('notes'); }
   catch (e) { b.disabled = false; $('cta').querySelector('.meta').textContent = e.message; }
 });
@@ -457,6 +464,7 @@ function renderNotes(r) {
 }
 function savePdf() {
   if (S.data?.notes?.status !== 'done') return;
+  track('pdf_downloaded', { video: S.id });
   const n = S.data.notes.result;
   const v = S.data.video;
   const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -522,7 +530,7 @@ function renderPractice(r) {
       el('span', { class: `verdict ${picked === q.answer ? 'ok' : 'no'}`, text: picked === q.answer ? 'Right.' : 'Not this one.' }),
       el('p', {}, `The answer is ${'ABCD'[q.answer]}. `, rich(q.explain)),
       timeLink(q.time, `Watch explanation ${formatClock(q.time)}`, 'chip')) : null,
-    answered ? el('button', { type: 'button', class: 'primary', onclick: () => { if (last) P.done = true; else P.i += 1; renderPractice(r); window.scrollTo({ top: 0, behavior: 'smooth' }); }, text: last ? 'See my score' : 'Next question' }) : null,
+    answered ? el('button', { type: 'button', class: 'primary', onclick: () => { if (last) { P.done = true; track('practice_done', { video: S.id, score: qs.filter((x, k) => P.picked[k] === x.answer).length, total: qs.length }); } else P.i += 1; renderPractice(r); window.scrollTo({ top: 0, behavior: 'smooth' }); }, text: last ? 'See my score' : 'Next question' }) : null,
   ));
 }
 

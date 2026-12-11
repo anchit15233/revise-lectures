@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { start } from '../tools/dev-server.mjs';
 import { makeFetch } from './mock-upstream.mjs';
 
-const env = { ...process.env, LECTURE_STORE: 'memory', YOUTUBE_API_KEY: 'yt-test-key', GEMINI_API_KEY: 'g', DAILY_LIMIT: '0' };
+const env = { ...process.env, LECTURE_STORE: 'memory', YOUTUBE_API_KEY: 'yt-test-key', GEMINI_API_KEY: 'g', DAILY_LIMIT: '0', EXPORT_PASSWORD: 'test-password' };
 const upstream = makeFetch({});
 const delayed = async (url, init) => {
   const u = String(url);
@@ -47,7 +47,8 @@ const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
 
 // ---- Main flow
 const page = await newPage();
-await page.goto(base);
+await page.goto(`${base}/?src=instagram`);
+ok(!(await page.evaluate(() => location.search)), 'source tag removed from the address');
 await page.waitForTimeout(1800);
 await shot(page, '01-home');
 ok((await page.getAttribute('meta[property="og:image"]', 'content')).endsWith('/og.jpg'), 'share preview image');
@@ -189,6 +190,20 @@ const p3 = await newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFa
 await p3.goto(`${base}/#v=lecture0001`);
 await p3.waitForFunction(() => document.querySelectorAll('#topics a').length === 8);
 await shot(p3, '14-desktop');
+
+// ---- Usage log: the first phone came from Instagram and went through every step; the download needs the password.
+await new Promise((r) => setTimeout(r, 300));
+ok((await fetch(`${base}/api/export`)).status === 401, 'usage log needs the password');
+const csv = await (await fetch(`${base}/api/export`, { headers: { authorization: `Basic ${Buffer.from('me:test-password').toString('base64')}` } })).text();
+const rows = csv.replace(/^\uFEFF/, '').trim().split('\r\n').map((l) => l.split(','));
+const first = rows.filter((r) => r[9] === 'instagram');
+const steps = first.map((r) => r[6]);
+for (const e of ['visit', 'link_pasted', 'topics_seen', 'notes_requested', 'notes_opened', 'pdf_downloaded', 'practice_done']) ok(steps.includes(e), `logged ${e}`);
+ok(steps.filter((e) => e === 'link_pasted').length === 1, 'reload does not log the same lecture twice');
+ok(first.find((r) => r[6] === 'practice_done').slice(10, 12).join('/') === '5/6', 'practice score logged');
+ok(new Set(first.map((r) => r[3])).size === 1, 'one anonymous id for the phone');
+ok(rows.some((r) => r[6] === 'lecture_error' && r[9] === 'direct'), 'failed lecture logged, other phone counted as direct');
+console.log(csv.split('\r\n').slice(0, 12).join('\n'));
 
 await browser.close();
 server.close();
