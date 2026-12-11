@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;width:1200px;height:630px;background:#FAF8F3;font-family:'IBM Plex Sans',sans-serif;color:#1A1A1A;position:relative;overflow:hidden}
+.dots{position:absolute;inset:0;background-image:radial-gradient(#D6CDB8 1.5px,transparent 2px);background-size:30px 30px;-webkit-mask-image:radial-gradient(ellipse 60% 55% at 50% 45%,#000,transparent)}
+.glow{position:absolute;left:50%;top:42%;width:1100px;height:700px;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(251,227,142,.35),rgba(251,227,142,0))}
+.wrap{position:relative;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;text-align:center}
+.wm{font-family:Fraunces,serif;font-weight:600;font-size:44px;background:linear-gradient(transparent 58%,#FBE38E 58%,#FBE38E 92%,transparent 92%);padding:0 4px}
+h1{margin:0;font-family:Fraunces,serif;font-weight:500;font-size:78px;line-height:1.15;letter-spacing:-2px}
+.ink{position:relative;display:inline-block}
+.ink svg{position:absolute;left:-18px;top:-10px;width:calc(100% + 36px);height:calc(100% + 20px);overflow:visible}
+.ink path{fill:none;stroke:#C8962B;stroke-width:3.2;stroke-linecap:round}
+.row{display:flex;gap:14px;font-size:24px;color:#5E5B55}
+.row span+span::before{content:"·";margin-right:14px}
+</style></head><body><div class="dots"></div><div class="glow"></div>
+<div class="wrap"><span class="wm">Studly</span>
+<h1>Paste a lecture link.<br>Get <span class="ink">exam-ready<svg viewBox="0 0 200 60" preserveAspectRatio="none"><path d="M12 34 C 8 12, 70 4, 120 6 S 196 14, 192 32 S 140 58, 90 56 S 6 52, 14 30"/></svg></span> notes.</h1>
+<div class="row"><span>Topic list</span><span>What viewers say</span><span>Exam notes PDF</span><span>Practice questions</span></div></div>
+</body></html>

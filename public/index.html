@@ -4,7 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Studly: exam notes from YouTube lectures</title>
-<meta name="description" content="Paste a YouTube lecture. See what viewers say and its topics, then get exam notes and practice questions in simple English, from your teacher's lecture.">
+<meta name="description" content="Paste a YouTube lecture link. Get the topic list with timestamps, what viewers say, exam notes in your teacher's words as a PDF, and practice questions.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Studly">
+<meta property="og:title" content="Studly: paste a lecture link, get exam-ready notes">
+<meta property="og:description" content="Topic list with timestamps, what viewers say, exam notes in your teacher's words, and practice questions. For JEE, NEET and board students.">
+<meta property="og:url" content="https://studly-learn.netlify.app/">
+<meta property="og:image" content="https://studly-learn.netlify.app/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Studly: Paste a lecture link. Get exam-ready notes.">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#FAF8F3">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -20,23 +30,26 @@
 
   <!-- Home -->
   <main id="home" class="view home">
-    <header class="bar"><span class="wordmark">Studly</span></header>
+    <div class="home-bg" aria-hidden="true"><div class="dots"></div><div class="glow"></div></div>
+    <header class="bar home-bar"><span class="wordmark big">Studly</span></header>
     <div class="home-main">
-      <div class="intro">
-        <h1>Watched the lecture? Now revise it.</h1>
-        <p>Paste a YouTube lecture. See what viewers say and its topics, then get exam notes in simple English and questions to test yourself.</p>
-      </div>
-      <form id="link-form" novalidate>
-        <label for="link">Lecture link</label>
+      <h1 class="hero up1">Paste a lecture link.<br>Get <span class="inked">exam-ready<svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path d="M12 34 C 8 12, 70 4, 120 6 S 196 14, 192 32 S 140 58, 90 56 S 6 52, 14 30"/></svg></span> notes.</h1>
+      <form id="link-form" class="up2" novalidate>
+        <label for="link" class="sr">YouTube lecture link</label>
         <div class="field" id="field">
-          <input id="link" type="url" inputmode="url" autocomplete="off" placeholder="youtube.com/watch?v=…" aria-describedby="link-error">
-          <button type="button" id="paste" class="paste" hidden>Paste</button>
+          <input id="link" type="url" inputmode="url" autocomplete="off" placeholder="youtube.com/watch?v=…" aria-describedby="link-error" enterkeyhint="go">
+          <button type="submit" id="go" class="go">Open</button>
         </div>
         <p id="link-error" class="field-error" role="alert"></p>
-        <button type="submit" class="primary" id="go">Open lecture</button>
       </form>
+      <ul class="features up3" aria-label="What you get">
+        <li><strong>Topic list</strong><span>Every topic with its time in the video</span></li>
+        <li><strong>What viewers say</strong><span>Pros and cons from the comments</span></li>
+        <li><strong>Exam notes</strong><span>In your teacher’s words, as a PDF</span></li>
+        <li><strong>Practice questions</strong><span>Test yourself on what was taught</span></li>
+      </ul>
     </div>
-    <p class="fine">Public lectures up to 3 hours.</p>
+    <p class="fine">Public YouTube lectures, up to 3 hours</p>
   </main>
 
   <!-- Lecture -->
@@ -47,6 +60,7 @@
       <span class="icon-btn" aria-hidden="true"></span>
     </header>
     <div class="player-wrap" id="player-wrap"><div id="player"></div></div>
+    <button type="button" id="resume" class="resume" hidden><span class="r-text">Video paused</span><span class="r-act">Resume</span></button>
     <div class="lecture-head">
       <h1 id="v-title"></h1>
       <p id="v-meta" class="meta"></p>
@@ -58,7 +72,7 @@
     </nav>
 
     <section id="p-overview" class="panel" role="tabpanel" aria-labelledby="tab-overview">
-      <section class="block viewers" aria-labelledby="h-viewers">
+      <section class="block viewers card" aria-labelledby="h-viewers">
         <div class="block-head"><h2 id="h-viewers">What viewers say</h2><span id="viewers-count" class="meta"></span></div>
         <div id="viewers-body"></div>
       </section>
@@ -77,8 +91,8 @@
     </section>
 
     <div id="cta" class="cta" hidden>
-      <button type="button" class="primary" id="make-notes">Make exam notes and questions</button>
-      <span class="meta">When you're ready. Takes a few minutes.</span>
+      <button type="button" class="primary" id="make-notes">Make notes and questions</button>
+      <span class="meta">Takes a few minutes</span>
     </div>
   </div>
 

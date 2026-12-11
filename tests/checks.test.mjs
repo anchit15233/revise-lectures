@@ -89,7 +89,7 @@ test('format helpers', () => {
   assert.equal(scoreText(8, 8), 'All 8 right.');
   assert.equal(scoreText(5, 8), '5 of 8 right.');
   assert.equal(pdfTitle('Electric Field | Class 12: JEE'), 'Electric Field Class 12 JEE - exam notes');
-  assert.equal(basedOnText(1), 'from 1 comment');
+  assert.equal(basedOnText(1), 'Based on 1 comment');
 });
 
 test('splitMath finds $…$ maths and leaves the rest as text', () => {

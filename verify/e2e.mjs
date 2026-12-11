@@ -44,8 +44,13 @@ const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
 // ---- Main flow
 const page = await newPage();
 await page.goto(base);
+await page.waitForTimeout(1800);
 await shot(page, '01-home');
+ok((await page.getAttribute('meta[property="og:image"]', 'content')).endsWith('/og.jpg'), 'share preview image');
+ok((await page.textContent('#go')) === 'Paste', 'one button: Paste while empty');
+await page.fill('#link', 'x'); ok((await page.textContent('#go')) === 'Open', 'Open once there is text'); await page.fill('#link', '');
 await page.click('#go');
+await page.waitForFunction(() => document.querySelector('#link-error').textContent.length > 0);
 ok((await page.textContent('#link-error')).includes('Paste a YouTube'), 'empty link error');
 await page.fill('#link', 'instagram.com/reel/abc');
 await page.click('#go');
@@ -59,7 +64,7 @@ await page.waitForFunction(() => document.querySelectorAll('.points li').length 
 await shot(page, '03-first-look-arriving');
 ok(await page.isHidden('#cta'), 'no notes button before topics are ready');
 await page.waitForFunction(() => document.querySelectorAll('#topics a').length === 8);
-ok((await page.textContent('#viewers-count')) === 'from 27 comments', 'based-on count');
+ok((await page.textContent('#viewers-count')) === 'Based on 27 comments', 'based-on count');
 ok((await page.locator('.points li').allTextContents()).join('|') === 'Clear explanation of Coulomb’s law|Good for beginners|Audio is low in the first 10 minutes|Superposition part goes too fast', 'pros and cons shown');
 ok(await page.isVisible('#cta'), 'notes button appears with topics');
 await page.waitForTimeout(400);
@@ -75,16 +80,18 @@ await page.click('#make-notes');
 await page.waitForSelector('#tabs:not([hidden])');
 ok(await page.isVisible('.making'), 'notes in progress shown');
 ok(await page.isHidden('#cta'), 'button gone once notes start');
+await page.waitForTimeout(500);
 await shot(page, '06-notes-making');
 await page.waitForSelector('.topic', { timeout: 15000 });
 ok((await page.locator('.topic h2').allTextContents()).join('|') === "1. Electric charge and its properties|2. Quantisation and conservation of charge|3. Coulomb's law|4. Superposition principle|Quick revision", 'topic sections in lecture order, then revision');
-ok((await page.locator('.toc li').count()) === 5, 'contents list');
+ok((await page.locator('#notes-body details.fold').count()) === 5, 'topics open in place, plus revision');
+ok((await page.locator('#notes-body details.fold[open]').count()) === 1, 'first topic open');
 ok((await page.locator('#notes-body h3.sub').allTextContents()).join('|') === '1. Quantisation|2. Conservation|Formulas|Key terms|Likely in the exam', 'numbered sub-headings');
 ok((await page.locator('#notes-body .pts li strong').count()) >= 9, 'bold lead-ins');
 ok((await page.locator('#notes-body .box.ex .steps li').count()) === 3, 'worked example steps');
 ok((await page.locator('#notes-body .box.tip').count()) === 2, 'teacher tips');
 ok((await page.locator('#notes-body mark').count()) === 4, 'teacher-stressed highlights');
-await page.waitForSelector('#notes-body .formula .katex-display');
+await page.waitForSelector('#notes-body .formula .katex-display', { state: 'attached' });
 ok((await page.locator('#notes-body .formula .katex-display').count()) === 8, 'formulas typeset (sections + revision sheet)');
 ok((await page.locator('#notes-body .math.raw').count()) === 0, 'no maths fell back to plain text');
 ok((await page.locator('#notes-body p .katex').count()) >= 5, 'inline maths typeset');
@@ -102,18 +109,26 @@ await page.emulateMedia({ media: 'screen' });
 
 await page.click('#tab-practice');
 await page.waitForSelector('.opt');
+ok(await page.isVisible('#resume'), 'video folds away with a resume bar on practice');
+ok(await page.isHidden('#player-wrap iframe, #player-wrap > div') || (await page.evaluate(() => document.getElementById('player-wrap').offsetHeight)) === 0, 'player folded');
 await shot(page, '09-practice-question', true);
 await page.locator('.opt').nth(2).click();
 ok(await page.isVisible('.opt.wrong'), 'wrong pick marked');
 ok(await page.isVisible('.opt.right'), 'right answer revealed');
 ok((await page.textContent('.explain .verdict')) === 'Not this one.', 'verdict');
+await page.waitForTimeout(400);
 await shot(page, '10-practice-answered', true);
 for (let i = 0; i < 6; i++) {
   if (i > 0) await page.locator('.opt').first().click();
   await page.click('.q-wrap .primary');
 }
 ok((await page.textContent('.done-box h2')) === '5 of 6 right.', 'score');
+ok((await page.locator('.miss').count()) === 1, 'only the missed question listed to rewatch');
 await shot(page, '11-practice-score', true);
+
+await page.click('#resume');
+ok(await page.isHidden('#resume'), 'resume brings the video back');
+ok((await page.evaluate(() => document.getElementById('player-wrap').offsetHeight)) > 100, 'player shown again');
 
 // Reload keeps the lecture (link in the address bar) and reuses results.
 await page.reload();

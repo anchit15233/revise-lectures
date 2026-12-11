@@ -33,7 +33,7 @@ export function splitHighlights(line, phrases = []) {
 
 /** "Based on N comments" wording. */
 export function basedOnText(n) {
-  return `from ${n} comment${n === 1 ? '' : 's'}`;
+  return `Based on ${n} comment${n === 1 ? '' : 's'}`;
 }
 
 /** Practice score line at the end. */

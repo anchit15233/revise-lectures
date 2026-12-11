@@ -72,29 +72,34 @@ function setFieldError(msg) {
   $('field').classList.toggle('invalid', !!msg);
   input.setAttribute('aria-invalid', msg ? 'true' : 'false');
 }
-$('link-form').addEventListener('submit', (e) => {
-  e.preventDefault();
+// One button inside the box: "Paste" while the box is empty (reads the clipboard and opens the lecture),
+// "Open" once there is a link. Without clipboard access it is always "Open".
+const canPaste = !!navigator.clipboard?.readText;
+function syncGo() { $('go').textContent = canPaste && !input.value.trim() ? 'Paste' : 'Open'; }
+function openFromInput() {
   const id = parseVideoId(input.value);
   if (!id) { setFieldError(input.value.trim() ? 'That’s not a YouTube link. It should look like youtu.be/… or youtube.com/watch?v=…' : 'Paste a YouTube lecture link first.'); input.focus(); return; }
   setFieldError('');
   location.hash = `v=${id}`;
-});
-input.addEventListener('input', () => setFieldError(''));
-if (navigator.clipboard?.readText) {
-  $('paste').hidden = false;
-  $('paste').addEventListener('click', async () => {
+}
+$('link-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (canPaste && !input.value.trim()) {
     try {
       const t = (await navigator.clipboard.readText()).trim();
-      if (t) { input.value = t; setFieldError(''); if (parseVideoId(t)) $('go').focus(); }
-    } catch { input.focus(); }
-  });
-}
+      if (t) { input.value = t; syncGo(); }
+    } catch { /* no permission: fall through to the message */ }
+  }
+  openFromInput();
+});
+input.addEventListener('input', () => { setFieldError(''); syncGo(); });
+syncGo();
 for (const a of [$('back'), $('problem-back')]) a.addEventListener('click', (e) => { e.preventDefault(); history.pushState('', '', location.pathname); route(); });
 
 // ---------- Routing
 function route() {
   const m = location.hash.match(/v=([A-Za-z0-9_-]{11})/);
-  if (!m) { resetLecture(); show('home'); document.title = 'Studly: exam notes from YouTube lectures'; input.focus({ preventScroll: true }); return; }
+  if (!m) { resetLecture(); show('home'); document.title = 'Studly: exam notes from YouTube lectures'; if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true }); return; }
   openLecture(m[1]);
 }
 window.addEventListener('hashchange', route);
@@ -103,7 +108,9 @@ function resetLecture() {
   stopPoll();
   clearInterval(S.tick);
   if (S.player?.destroy) try { S.player.destroy(); } catch { /* gone */ }
-  Object.assign(S, { id: '', data: null, tab: 'overview', player: null, ready: false, pending: null, practice: { i: 0, picked: [], done: false }, renderedNotes: '', renderedPractice: '' });
+  clearInterval(S.mkTick);
+  $('lecture').classList.remove('player-off'); $('resume').hidden = true;
+  Object.assign(S, { mkTick: null, makingSince: 0, id: '', data: null, tab: 'overview', player: null, ready: false, pending: null, practice: { i: 0, picked: [], done: false }, renderedNotes: '', renderedPractice: '' });
   $('player-wrap').replaceChildren(el('div', { id: 'player' }));
 }
 
@@ -129,7 +136,8 @@ function apply(data) {
   S.data = data;
   const v = data.video;
   $('v-title').textContent = v.title;
-  $('v-meta').textContent = [v.channel, formatClock(v.duration)].filter(Boolean).join(' · ');
+  const nTopics = data.topics?.status === 'done' && data.topics.result?.length;
+  $('v-meta').textContent = [v.channel, formatClock(v.duration), nTopics ? `${nTopics} topics` : ''].filter(Boolean).join(' · ');
   document.title = `${v.title} · Studly`;
   setupPlayer(v);
   renderViewers(data.reviews);
@@ -191,13 +199,14 @@ function seek(t) {
   const v = S.data?.video;
   if (!v) return;
   if (!v.embeddable) { window.open(`https://www.youtube.com/watch?v=${v.id}&t=${t}s`, '_blank', 'noopener'); return; }
+  foldPlayer(false);
   if (!S.ready) { S.pending = t; return; }
   S.player.seekTo(t, true);
   S.player.playVideo();
   markPlaying(t);
 }
-function timeLink(t, label) {
-  return el('button', { type: 'button', class: 'ts', onclick: () => seek(t), text: label || `at ${formatClock(t)}` });
+function timeLink(t, label, cls) {
+  return el('button', { type: 'button', class: cls ? `ts ${cls}` : 'ts', onclick: () => seek(t), text: label || `at ${formatClock(t)}` });
 }
 
 function markPlaying(forced) {
@@ -216,7 +225,7 @@ function markPlaying(forced) {
     if (a.classList.contains('playing') === on) return;
     a.classList.toggle('playing', on);
     a.querySelector('.now')?.remove();
-    if (on) a.append(el('span', { class: 'now', text: 'Playing' }));
+    if (on) a.append(el('span', { class: 'now', text: 'Now playing' }));
   });
 }
 
@@ -244,9 +253,9 @@ function renderViewers(r) {
   if (res.kind === 'few') { body.replaceChildren(el('p', { class: 'quiet', text: 'Not enough comments yet to say.' })); return; }
   count.textContent = basedOnText(res.basedOn);
   if (!res.pros.length && !res.cons.length) { body.replaceChildren(el('p', { class: 'quiet', text: 'Viewers don’t agree on anything clear yet.' })); return; }
-  const side = (title, list, sign) => list.length ? el('div', { class: 'side' }, el('h3', { text: title }),
+  const side = (title, list, sign, cls) => list.length ? el('div', { class: `side ${cls}` }, el('h3', { text: title }),
     el('ul', { class: 'points' }, list.map((p) => el('li', { 'data-sign': sign, text: p.text })))) : null;
-  body.replaceChildren(el('div', { class: 'viewers-grid' }, side('Pros', res.pros, '+'), side('Cons', res.cons, '−')));
+  body.replaceChildren(el('div', { class: 'viewers-grid' }, side('Pros', res.pros, '+', 'pro'), side('Cons', res.cons, '−', 'con')));
 }
 
 function renderTopics(r) {
@@ -278,14 +287,37 @@ function renderNotesState() {
   $('tabs').hidden = !started;
   $('lecture').classList.toggle('has-tabs', started);
   $('cta').hidden = started || !topicsReady;
-  if (!$('cta').hidden) { $('make-notes').disabled = false; $('cta').querySelector('.meta').textContent = 'When you’re ready. Takes a few minutes.'; }
+  if (!$('cta').hidden) { $('make-notes').disabled = false; $('cta').querySelector('.meta').textContent = 'Takes a few minutes'; }
   if (!started) { selectTab('overview', true); return; }
   if (n.status === 'done') needKatex();
   renderNotes(n);
   renderPractice(n);
 }
 
-for (const t of ['overview', 'notes', 'practice']) $(`tab-${t}`).addEventListener('click', () => selectTab(t));
+for (const t of ['overview', 'notes', 'practice']) $(`tab-${t}`).addEventListener('click', () => {
+  selectTab(t);
+  // Reading notes or practising: pause the video and fold it away (YouTube doesn't allow a tiny or hidden playing player).
+  if (t === 'overview') foldPlayer(false);
+  else if (S.data?.notes?.status === 'done') foldPlayer(true);
+});
+
+function foldPlayer(on) {
+  const was = $('lecture').classList.contains('player-off');
+  if (was === on) return;
+  $('lecture').classList.toggle('player-off', on);
+  $('resume').hidden = !on;
+  if (!on) return;
+  let t = 0;
+  try { S.player?.pauseVideo?.(); t = S.ready ? Math.floor(S.player.getCurrentTime() || 0) : 0; } catch { /* player not ready */ }
+  $('resume').querySelector('.r-text').textContent = t > 1 ? `Video paused at ${formatClock(t)}` : 'Video';
+  $('resume').querySelector('.r-act').textContent = t > 1 ? 'Resume' : 'Show';
+}
+$('resume').addEventListener('click', () => {
+  const resume = $('resume').querySelector('.r-act').textContent === 'Resume';
+  foldPlayer(false);
+  if (resume) try { S.player?.playVideo?.(); } catch { /* not ready */ }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
 function selectTab(t, quiet) {
   if (S.tab === t && quiet) return;
   S.tab = t;
@@ -299,10 +331,28 @@ function making(r) {
   if (r.status === 'error') {
     return retryBox(r.error, async () => { try { apply(await api('/api/notes', { v: S.id })); } catch (e) { alertInline(e.message); } });
   }
+  if (!S.makingSince) S.makingSince = Date.now();
+  startMakingTick();
+  const m = makingNow();
   return el('div', { class: 'making' },
     el('h2', { text: 'Making your notes' }),
-    el('div', { class: 'bar-ind', role: 'progressbar', 'aria-label': 'Making your notes' }),
-    el('p', { class: 'quiet', text: 'Going through the whole lecture. This usually takes a few minutes. Keep watching meanwhile; this tab fills in by itself.' }));
+    el('p', { class: 'quiet', text: 'Keep watching. They’ll appear here when ready.' }),
+    el('div', { class: 'est', role: 'progressbar', 'aria-label': 'Making your notes' }, el('div', { class: 'est-fill', style: `width:${m.pct}%` })),
+    el('span', { class: 'est-time', text: m.clock }));
+}
+// The bar is an estimate (the server doesn't report progress): it eases towards 90% and waits there until the notes arrive.
+function makingNow() {
+  const secs = Math.max(0, Math.floor((Date.now() - S.makingSince) / 1000));
+  return { pct: Math.round(90 * (1 - Math.exp(-secs / 110))), clock: formatClock(secs) };
+}
+function startMakingTick() {
+  if (S.mkTick) return;
+  S.mkTick = setInterval(() => {
+    if (!busy(S.data?.notes)) { clearInterval(S.mkTick); S.mkTick = null; S.makingSince = 0; return; }
+    const m = makingNow();
+    document.querySelectorAll('.est-fill').forEach((f) => { f.style.width = `${m.pct}%`; });
+    document.querySelectorAll('.est-time').forEach((t) => { t.textContent = m.clock; });
+  }, 1000);
 }
 function alertInline(msg) { $('notes-body').prepend(el('p', { class: 'field-error', text: msg })); }
 
@@ -310,11 +360,19 @@ function formulaBox(f) {
   return el('div', { class: 'formula' }, f.tex ? mathNode(f.tex, true) : rich(f.formula));
 }
 
+/** A topic that opens in place (Notes tab): number, title and time on the row, the notes inside. */
+function folded(num, title, time, body, open) {
+  return el('details', { class: 'fold', open },
+    el('summary', {}, el('span', { class: 'f-n', text: num }), el('span', { class: 'f-t', text: title }),
+      time ? el('span', { class: 'f-at', text: time }) : null, el('span', { class: 'f-chev', 'aria-hidden': 'true' })),
+    body);
+}
+
 /**
  * The notes as a document, shared by the Notes tab and the PDF. `at(t)` makes the time marker
  * (a tap-to-seek link on screen, plain text in print).
  */
-function notesDoc(n, at) {
+function notesDoc(n, at, fold = false) {
   const box = (kind, label, time, ...kids) => el('div', { class: `box ${kind}` },
     el('div', { class: 'box-top' }, el('span', { class: 'label', text: label }), time === undefined ? null : at(time)), ...kids);
   const section = (s, i) => {
@@ -330,8 +388,8 @@ function notesDoc(n, at) {
       if (p.kind === 'h') { sub += 1; body.push(el('h3', { class: 'sub', text: `${sub}. ${p.text}` })); }
       else body.push(el('p', { class: 'para' }, p.lead ? el('strong', { text: `${p.lead}: ` }) : null, rich(p.text, p.stressed)));
     }
-    return el('section', { class: 'topic', id: `sec-${i + 1}` },
-      el('div', { class: 'topic-head' }, el('h2', { text: `${i + 1}. ${s.title}` }), at(s.time)),
+    const sec = el('section', { class: 'topic', id: `sec-${i + 1}` },
+      el('div', { class: 'topic-head' }, el('h2', { class: fold ? 'sr' : null, text: `${i + 1}. ${s.title}` }), at(s.time)),
       ...body,
       ...s.definitions.map((d) => box('def', 'Definition', d.time, el('p', {}, el('strong', {}, rich(d.term)), ': ', rich(d.meaning)))),
       ...s.formulas.map((f) => box('fml', 'Formula', f.time, formulaBox(f),
@@ -344,15 +402,17 @@ function notesDoc(n, at) {
         e.answer ? el('p', { class: 'answer' }, el('strong', { text: 'Answer: ' }), rich(e.answer)) : null)),
       ...s.tips.map((t) => box('tip', 'Teacher’s tip', t.time, el('p', {}, rich(t.text)))),
     );
+    return fold ? folded(String(i + 1), s.title, formatClock(s.time), sec, i === 0) : sec;
   };
   const allF = n.sections.flatMap((s) => s.formulas);
   const allD = n.sections.flatMap((s) => s.definitions);
   const revision = (allF.length || allD.length || n.likely.length) ? el('section', { class: 'topic revision' },
-    el('div', { class: 'topic-head' }, el('h2', { text: 'Quick revision' })),
+    el('div', { class: 'topic-head' }, el('h2', { class: fold ? 'sr' : null, text: 'Quick revision' })),
     allF.length ? [el('h3', { class: 'sub', text: 'Formulas' }), el('div', { class: 'f-sheet' }, allF.map((f) => el('div', { class: 'f-row' }, formulaBox(f), at(f.time))))] : null,
     allD.length ? [el('h3', { class: 'sub', text: 'Key terms' }), el('ul', { class: 'pts' }, allD.map((d) => el('li', {}, el('strong', {}, rich(d.term)), ': ', rich(d.meaning))))] : null,
     n.likely.length ? [el('h3', { class: 'sub', text: 'Likely in the exam' }), el('ol', { class: 'likely' }, n.likely.map((q) => el('li', {},
       el('div', { class: 'q-line' }, el('span', {}, rich(q.head)), at(q.time)), q.said ? el('p', {}, rich(q.said)) : null)))] : null) : null;
+  if (fold) return [...n.sections.map(section), revision ? folded('', 'Quick revision', '', revision, false) : null];
   const toc = n.sections.length > 1 ? el('nav', { class: 'toc', 'aria-label': 'Contents' }, el('div', { class: 'label', text: 'In this lecture' }),
     el('ol', {}, n.sections.map((s, i) => el('li', {}, el('a', { href: `#sec-${i + 1}`, onclick: (e) => { e.preventDefault(); document.getElementById(`sec-${i + 1}`)?.scrollIntoView({ behavior: 'smooth' }); } },
       el('span', { class: 'n', text: `${i + 1}. ${s.title}` }), el('span', { class: 'at', text: formatClock(s.time) })))),
@@ -367,13 +427,15 @@ function renderNotes(r) {
   const body = $('notes-body');
   if (r.status !== 'done') { body.replaceChildren(making(r)); return; }
   const n = r.result;
-  const anyMarks = n.sections.some((s) => s.points.some((p) => p.stressed?.length));
+  const thumb = el('div', { class: 'pdf-thumb', 'aria-hidden': 'true' }, el('i', { class: 'h' }), el('i'), el('i'), el('i', { class: 'm' }), el('i'), el('i', { class: 'f' }), el('i', { class: 's' }));
   body.replaceChildren(
     el('div', { class: 'notes-top' },
+      el('div', { class: 'pdf-card' }, thumb, el('div', { class: 'pdf-info' }, el('h2', { text: 'Exam notes' }),
+        el('span', { class: 'meta', text: `${n.sections.length} topic${n.sections.length === 1 ? '' : 's'}${n.likely.length || n.sections.some((x) => x.formulas.length) ? ' · revision sheet' : ''}` }))),
       el('button', { type: 'button', class: 'primary', onclick: savePdf },
-        el('span', { 'aria-hidden': 'true', class: 'dl' }), 'Download as PDF'),
-      el('p', { text: `Only what this lecture teaches, in simple English, close to the teacher’s words.${anyMarks ? ' Highlights are what the teacher stressed.' : ''}` })),
-    el('div', { class: 'doc' }, notesDoc(n, (t) => timeLink(t, formatClock(t)))),
+        el('span', { 'aria-hidden': 'true', class: 'dl' }), 'Download PDF')),
+    el('h2', { class: 'read-here', text: 'Read here' }),
+    el('div', { class: 'doc folds' }, notesDoc(n, (t) => timeLink(t, formatClock(t)), true)),
   );
   body.querySelector('.dl').replaceWith(downloadIcon());
 }
@@ -420,12 +482,19 @@ function renderPractice(r) {
   const P = S.practice;
   const right = P.picked.filter((p, i) => p === qs[i]?.answer).length;
   if (P.done) {
+    const missed = qs.map((q, i) => ({ q, i })).filter(({ q, i }) => P.picked[i] !== q.answer);
+    const topicOf = (t) => { const ts = S.data?.topics?.result; const k = Array.isArray(ts) ? currentTopicIndex(ts, t) : -1; return k >= 0 ? ts[k].title : ''; };
     body.replaceChildren(el('div', { class: 'done-box' },
       el('h2', { text: scoreText(right, qs.length) }),
-      el('p', { class: 'quiet', text: right === qs.length ? 'You’ve got this lecture.' : 'Tap a wrong one’s time link to rewatch that part.' }),
-      el('ol', { class: 'points', style: 'gap:12px' }, qs.map((q, i) => el('li', { 'data-sign': P.picked[i] === q.answer ? '✓' : '×' },
-        el('span', {}, rich(q.question), ' ', timeLink(q.time))))),
-      el('button', { type: 'button', class: 'primary', onclick: () => { S.practice = { i: 0, picked: [], done: false }; renderPractice(r); }, text: 'Try again' })));
+      missed.length ? [el('span', { class: 'label-sm', text: 'Rewatch these' }),
+        el('div', { class: 'missed' }, missed.map(({ q }) => el('div', { class: 'miss' },
+          topicOf(q.time) ? el('span', { class: 'meta', text: topicOf(q.time) }) : null,
+          el('p', {}, rich(q.question)),
+          timeLink(q.time, `Rewatch ${formatClock(q.time)}`, 'chip'))))]
+        : el('p', { class: 'quiet', text: 'You’ve got this lecture.' }),
+      el('div', { class: 'two' },
+        el('button', { type: 'button', class: 'primary', onclick: () => { S.practice = { i: 0, picked: [], done: false }; renderPractice(r); }, text: 'Try again' }),
+        el('button', { type: 'button', class: 'secondary', onclick: () => { selectTab('notes'); window.scrollTo({ top: 0 }); }, text: 'Back to notes' }))));
     return;
   }
   const q = qs[P.i];
@@ -439,14 +508,14 @@ function renderPractice(r) {
   });
   const last = P.i === qs.length - 1;
   body.replaceChildren(el('div', { class: 'q-wrap' },
-    el('div', { class: 'q-top' }, el('span', { class: 'count', text: `Question ${P.i + 1} of ${qs.length}` }), el('span', { class: 'meta', text: P.i ? `${right} right so far` : '' })),
+    el('div', { class: 'q-top' }, el('span', { class: 'count', text: `${P.i + 1} of ${qs.length}` })),
     el('div', { class: 'progress' }, el('div', { style: `width:${((P.i + (answered ? 1 : 0)) / qs.length) * 100}%` })),
     el('p', { class: 'q-text' }, rich(q.question)),
     el('div', { class: 'options' }, opts),
     answered ? el('div', { class: 'explain' },
       el('span', { class: `verdict ${picked === q.answer ? 'ok' : 'no'}`, text: picked === q.answer ? 'Right.' : 'Not this one.' }),
       el('p', {}, `The answer is ${'ABCD'[q.answer]}. `, rich(q.explain)),
-      timeLink(q.time, `Watch the teacher explain it at ${formatClock(q.time)}`)) : null,
+      timeLink(q.time, `Watch explanation ${formatClock(q.time)}`, 'chip')) : null,
     answered ? el('button', { type: 'button', class: 'primary', onclick: () => { if (last) P.done = true; else P.i += 1; renderPractice(r); window.scrollTo({ top: 0, behavior: 'smooth' }); }, text: last ? 'See my score' : 'Next question' }) : null,
   ));
 }
