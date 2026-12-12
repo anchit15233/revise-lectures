@@ -193,6 +193,13 @@ await p2.goto(`${base}/#v=noEmbedVid1`);
 await p2.waitForSelector('.no-embed');
 ok(true, 'no-embed fallback');
 
+// ---- A lecture with YouTube chapters: topics from them, in clear English, without reading the video
+const started = Date.now();
+await p2.goto(`${base}/#v=chapters001`);
+await p2.waitForFunction(() => document.querySelectorAll('#topics a').length === 3);
+ok(Date.now() - started < 2500, 'chapter topics arrive before any video part could');
+ok((await p2.locator('#topics a .n').allTextContents()).join('|') === "Ohm's law|Drift velocity|Resistivity and temperature", 'chapter titles rewritten, intro and promotion dropped');
+
 // ---- Desktop look
 const p3 = await newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
 await p3.goto(`${base}/#v=lecture0001`);

@@ -276,3 +276,27 @@ export function mergeNotes(parts) {
   practice.sort((a, b) => a.time - b.time);
   return { sections, likely, practice };
 }
+
+/**
+ * YouTube chapters from a video description: lines with a timestamp at the start ("0:00 Intro",
+ * "(12:30) - Ohm's law") or at the end ("Ohm's law - 12:30"). Like YouTube itself, they only count
+ * when there are at least 3, the first is at 0:00 and they go forward at least 10 s apart.
+ * Returns [{ start, title }] or [] when the description has no usable chapters.
+ */
+export function parseChapters(description, duration) {
+  const out = [];
+  const TIME = String.raw`\d{1,2}:\d{2}(?::\d{2})?`;
+  const head = new RegExp(String.raw`^[\s>*•\-–]*[\(\[]?(${TIME})[\)\]]?\s*[-–—:|.)]*\s*(.+)$`);
+  const tail = new RegExp(String.raw`^(.+?)\s*[-–—:|]*\s*[\(\[]?(${TIME})[\)\]]?\s*$`);
+  for (const line of String(description || '').split(/\r?\n/)) {
+    let m = head.exec(line); let time; let title;
+    if (m) { time = m[1]; title = m[2]; } else if ((m = tail.exec(line))) { time = m[2]; title = m[1]; } else continue;
+    const start = timeIn(time, duration);
+    title = clean(title, 200).replace(/^[-–—:|.\s]+|[-–—:|.\s]+$/g, '');
+    if (start === null || !title) continue;
+    out.push({ start, title });
+  }
+  if (out.length < 3 || out[0].start !== 0) return [];
+  for (let i = 1; i < out.length; i++) if (out[i].start - out[i - 1].start < 10) return [];
+  return out.slice(0, 60);
+}

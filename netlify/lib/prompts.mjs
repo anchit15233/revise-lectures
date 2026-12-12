@@ -29,6 +29,20 @@ Rules:
 - Roughly one topic every 5 to 12 minutes; a short video may have only 2 or 3.
 - Skip greetings, sponsor messages and channel promotion.`;
 
+// ---------- Topic titles from the video's own chapters (text only)
+export const CHAPTERS_SCHEMA = obj({
+  titles: arr(S('string'), 'One title per chapter, same order and same number as given; empty string for a chapter that is only a greeting, promotion or ad'),
+});
+export const chaptersSystem = `You are given the chapter titles a teacher's channel wrote for a recorded lecture, numbered in order.
+Rewrite each as a topic title for a student.
+Rules:
+- Clear, simple English, at most 8 words. If a title is in Hindi or Hinglish, translate it faithfully into English.
+- Keep the teacher's own technical terms, names of laws and symbols. Don't add anything that isn't in the title.
+- Remove emoji, numbering, hashtags, timestamps and words like "part" or "chapter" that add nothing.
+- Give an empty string for a chapter that is only a greeting, introduction to the channel, promotion, ad or ending.
+- Return exactly one title per chapter, in the same order.`;
+export const chaptersPrompt = (chapters) => chapters.map((c, i) => `${i + 1}. ${c.title}`).join('\n');
+
 // ---------- Viewer pros and cons (text only)
 export const REVIEWS_SCHEMA = obj({
   pros: arr(obj({ point: S('string'), comments: arr(S('integer'), 'Numbers of the comments that say this') })),

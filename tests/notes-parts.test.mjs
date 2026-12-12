@@ -118,3 +118,33 @@ test('topic list: long lecture read in parts at once, shown as found, joined wit
   assert.equal(t[0].start, 5);
   assert.ok(t.some((x) => x.start === 872 + 120), 'times counted from a part start are moved into the lecture');
 });
+
+test('YouTube chapters in the description are read like YouTube does', async () => {
+  const { parseChapters } = await import('../netlify/lib/checks.mjs');
+  const d = 'Great lecture\n0:00 Intro\n2:15 - Ohm ka law\n(14:40) Drift velocity\nResistivity - 31:05\nlink: example.com';
+  assert.deepEqual(parseChapters(d, 3600), [{ start: 0, title: 'Intro' }, { start: 135, title: 'Ohm ka law' }, { start: 880, title: 'Drift velocity' }, { start: 1865, title: 'Resistivity' }]);
+  assert.deepEqual(parseChapters('2:00 a\n3:00 b\n4:00 c', 3600), [], 'must start at 0:00');
+  assert.deepEqual(parseChapters('0:00 a\n3:00 b', 3600), [], 'at least 3');
+  assert.deepEqual(parseChapters('0:00 a\n0:05 b\n4:00 c', 3600), [], 'at least 10 s apart');
+  assert.deepEqual(parseChapters('', 3600), []);
+});
+
+test('a lecture with chapters gets its topic list from them in one quick text request', async () => {
+  _resetGeminiState();
+  const { videoInfo } = await import('../netlify/lib/youtube.mjs');
+  const { makeTopics } = await import('../netlify/lib/jobs.mjs');
+  const log = [];
+  const fetchImpl = makeFetch({ log });
+  const v = await videoInfo('chapters001', env, fetchImpl);
+  assert.equal(v.chapters.length, 5);
+  const t = await makeTopics(v, env, fetchImpl);
+  assert.deepEqual(t, [{ start: 135, title: "Ohm's law" }, { start: 880, title: 'Drift velocity' }, { start: 1865, title: 'Resistivity and temperature' }]);
+  assert.equal(log.length, 1, 'one text request, no video');
+  assert.ok(!log[0].contents[0].parts[0].file_data);
+  // A wrong-length answer falls back to reading the video.
+  _resetGeminiState();
+  const log2 = [];
+  const t2 = await makeTopics(v, env, makeFetch({ log: log2, gemini: { chapters: { titles: ['x'] } } }));
+  assert.ok(log2.some((b) => b.contents[0].parts[0].file_data), 'video read instead');
+  assert.ok(Array.isArray(t2));
+});
