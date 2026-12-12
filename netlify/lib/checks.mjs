@@ -175,16 +175,20 @@ export function framesPerSecond(duration, kind, budget = 300_000) {
 // made part by part, each from its own stretch of the video, all at once, and joined in lecture order.
 
 /**
- * Splits a lecture into parts along its topic starts. Each part is about `target` seconds, never more
+ * Splits a lecture into parts along its topic starts (even parts when there is no topic list). Each part is about `target` seconds, never more
  * than `max` unless one topic alone is longer (then that topic is cut into even pieces). A short
  * lecture stays one part. Returns [{ start, end }] covering 0 → duration with no gaps.
  */
-export function planChunks(topics, duration, { target = 600, max = 1200, maxChunks = 12 } = {}) {
+export function planChunks(topics, duration, { target = 420, max = 840, maxChunks = 10 } = {}) {
   const d = Math.max(1, Math.floor(Number(duration) || 0));
   target = Math.max(target, Math.ceil(d / maxChunks));
   max = Math.max(max, Math.ceil(target * 1.8));
   if (d <= target * 1.5) return [{ start: 0, end: d }];
   const starts = [...new Set(list(topics).map((t) => Math.floor(Number(t?.start))).filter((s) => s > 30 && s < d - 30))].sort((a, b) => a - b);
+  if (!starts.length) { // no topic list yet: even parts
+    const n = Math.min(maxChunks, Math.max(1, Math.round(d / target)));
+    return Array.from({ length: n }, (_, k) => ({ start: Math.round((d * k) / n), end: Math.round((d * (k + 1)) / n) }));
+  }
   const edges = [0, ...starts, d];
   const segs = [];
   for (let i = 0; i < edges.length - 1; i++) {

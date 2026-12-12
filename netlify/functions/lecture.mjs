@@ -1,4 +1,4 @@
-// POST /api/lecture { url }: checks the video, then starts viewer pros/cons and topics in the background.
+// POST /api/lecture { url }: checks the video, then starts viewer pros/cons, topics and exam notes in the background.
 import { json, errorResponse, readJson, HttpError } from '../lib/http.mjs';
 import { parseVideoId } from '../../public/lib/time.js';
 import { videoInfo } from '../lib/youtube.mjs';
@@ -17,8 +17,13 @@ export async function run(req, { env = process.env, fetchImpl = fetch, ip = '' }
       video = await videoInfo(id, env, fetchImpl);
       await store.set(`video/${id}`, video);
     }
-    const started = await queueParts(store, id, ['reviews', 'topics'], { ip, limit: Number(env.DAILY_LIMIT ?? 30) });
-    if (started.length) await trigger(req.url, { id, part: 'overview' }, fetchImpl);
+    // Exam notes start at once too (NOTES_ON_OPEN=0 turns this off), so they are usually ready by the
+    // time the student taps for them. They don't wait for the topic list: without it the lecture is
+    // cut into even parts.
+    const parts = env.NOTES_ON_OPEN === '0' ? ['reviews', 'topics'] : ['reviews', 'topics', 'notes'];
+    const started = await queueParts(store, id, parts, { ip, limit: Number(env.DAILY_LIMIT ?? 30) });
+    if (started.some((p) => p !== 'notes')) await trigger(req.url, { id, part: 'overview' }, fetchImpl);
+    if (started.includes('notes')) await trigger(req.url, { id, part: 'notes' }, fetchImpl);
     return json(200, await stateOf(store, id));
   } catch (err) {
     return errorResponse(err);

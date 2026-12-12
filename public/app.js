@@ -126,7 +126,7 @@ function resetLecture() {
   if (S.player?.destroy) try { S.player.destroy(); } catch { /* gone */ }
   clearInterval(S.mkTick);
   $('lecture').classList.remove('player-off'); $('resume').hidden = true;
-  Object.assign(S, { mkTick: null, makingSince: 0, id: '', data: null, tab: 'overview', player: null, ready: false, pending: null, practice: { i: 0, picked: [], done: false }, renderedNotes: '', renderedPractice: '' });
+  Object.assign(S, { mkTick: null, makingSince: 0, id: '', data: null, tab: 'overview', player: null, ready: false, pending: null, practice: { i: 0, picked: [], done: false }, renderedNotes: '', renderedPractice: '', notesAsked: false });
   $('player-wrap').replaceChildren(el('div', { id: 'player' }));
 }
 
@@ -296,6 +296,7 @@ function renderTopics(r) {
 $('make-notes').addEventListener('click', async () => {
   const b = $('make-notes');
   b.disabled = true;
+  S.notesAsked = true;
   track('notes_requested', { video: S.id });
   try { apply(await api('/api/notes', { v: S.id })); selectTab('notes'); }
   catch (e) { b.disabled = false; $('cta').querySelector('.meta').textContent = e.message; }
@@ -304,11 +305,12 @@ $('make-notes').addEventListener('click', async () => {
 function renderNotesState() {
   const n = S.data?.notes;
   const topicsReady = S.data?.topics?.status === 'done';
-  const started = !!n;
+  // Notes start on their own when a lecture opens; the tabs show once they are done or the student asks.
+  const started = !!n && (n.status === 'done' || !!S.notesAsked);
   $('tabs').hidden = !started;
   $('lecture').classList.toggle('has-tabs', started);
   $('cta').hidden = started || !topicsReady;
-  if (!$('cta').hidden) { $('make-notes').disabled = false; $('cta').querySelector('.meta').textContent = 'Takes a few minutes'; }
+  if (!$('cta').hidden) { $('make-notes').disabled = false; $('cta').querySelector('.meta').textContent = busy(n) ? 'Being made now' : 'Takes about a minute'; }
   if (!started) { selectTab('overview', true); return; }
   if (n.result) needKatex();
   renderNotes(n);

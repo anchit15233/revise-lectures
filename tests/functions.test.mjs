@@ -8,7 +8,8 @@ import { _clearMemory, openStore } from '../netlify/lib/store.mjs';
 import { _resetGeminiState } from '../netlify/lib/gemini.mjs';
 import { makeFetch } from '../verify/mock-upstream.mjs';
 
-const env = { LECTURE_STORE: 'memory', YOUTUBE_API_KEY: 'yt-test-key', GEMINI_API_KEY: 'g', DAILY_LIMIT: '30', GEMINI_BACKOFF_MS: '0,1,1,1' };
+// NOTES_ON_OPEN '0' here: these tests follow notes made on the tap; the last test covers notes made on open.
+const env = { LECTURE_STORE: 'memory', YOUTUBE_API_KEY: 'yt-test-key', GEMINI_API_KEY: 'g', DAILY_LIMIT: '30', GEMINI_BACKOFF_MS: '0,1,1,1', NOTES_ON_OPEN: '0' };
 const post = (path, body) => new Request(`http://local${path}`, { method: 'POST', body: JSON.stringify(body) });
 
 /** fetch that runs /api/work right away (awaited), like Netlify's background function but synchronous for tests. */
@@ -58,9 +59,9 @@ test('full flow: overview first, notes only when asked, results cached', async (
   assert.equal(n.result.sections[2].formulas[0].tex, 'F = \\frac{k\\,q_1 q_2}{r^2}');
   assert.equal(n.result.fewQuestions, false);
   const parts = h.log.filter((b) => /complete study notes/.test(b.systemInstruction.parts[0].text));
-  assert.equal(parts.length, 6, 'notes made in 6 parts along the topics');
+  assert.equal(parts.length, 7, 'notes made in 7 parts along the topics');
   assert.deepEqual(parts.map((b) => b.contents[0].parts[0].video_metadata.start_offset).sort((x, y) => parseInt(x, 10) - parseInt(y, 10)),
-    ['0s', '730s', '1882s', '2405s', '3090s', '3795s']);
+    ['0s', '730s', '1188s', '1882s', '2405s', '3090s', '3795s']);
   assert.equal(parts[0].contents[0].parts[0].video_metadata.fps, 0.56, 'same frames as one whole-lecture request: (300000/4360 - 32)/66 = 0.557');
   assert.match(parts[0].systemInstruction.parts[0].text, /one part of a recorded lecture/);
 });
@@ -167,4 +168,21 @@ test('lectures read with older instructions get fresh topics and notes; viewer p
   await notes(post('/api/notes', { v: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
   assert.match(h.log.find((b) => /complete study notes/.test(b.systemInstruction.parts[0].text)).systemInstruction.parts[0].text, /even when the teacher speaks Hindi or Hinglish/);
   assert.equal((await store.get('notes/lecture0001')).v, 4);
+});
+
+test('notes start when the lecture opens, without waiting for topics; tapping later starts nothing new', async () => {
+  reset();
+  const onOpen = { ...env, NOTES_ON_OPEN: '1' };
+  const h = harness({ env: onOpen });
+  await lecture(post('/api/lecture', { url: 'lecture0001' }), { env: onOpen, fetchImpl: h.fetchImpl, ip: '3.3.3.3' });
+  assert.deepEqual(h.triggers.map((t) => t.part), ['overview', 'notes']);
+  const s = await (await status(new Request('http://local/api/status?v=lecture0001'), { env: onOpen })).json();
+  assert.equal(s.notes.status, 'done');
+  assert.equal(s.notes.result.sections.length, 4, 'even parts still give every section once');
+  const store = await openStore(onOpen);
+  assert.equal((await store.get('usage/' + new Date().toISOString().slice(0, 10) + '/3.3.3.3')).count, 1, 'opening counts once');
+  const before = h.log.length;
+  const res = await notes(post('/api/notes', { v: 'lecture0001' }), { env: onOpen, fetchImpl: h.fetchImpl, ip: '3.3.3.3' });
+  assert.equal((await res.json()).notes.status, 'done');
+  assert.equal(h.log.length, before, 'no new Gemini calls on the tap');
 });

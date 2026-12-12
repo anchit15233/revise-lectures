@@ -13,7 +13,7 @@ const delayed = async (url, init) => {
   // Notes come in parts; later parts take longer, so the first ones can be read while the rest are made.
   if (u.includes('generativelanguage') && init?.body && /complete study notes/.test(init.body)) {
     const off = parseInt(JSON.parse(init.body).contents[0].parts[0].video_metadata.start_offset || '0', 10);
-    await new Promise((r) => setTimeout(r, 1500 + off * 1.5));
+    await new Promise((r) => setTimeout(r, 8000 + off * 1.5)); // notes start on open, so they take longer than topics here
   }
   if (u.includes('generativelanguage') && init?.body && /List the topics/.test(init.body)) await new Promise((r) => setTimeout(r, 4000));
   return upstream(url, init);
@@ -72,6 +72,7 @@ await page.waitForFunction(() => document.querySelectorAll('#topics a').length =
 ok((await page.textContent('#viewers-count')) === 'Based on 27 comments', 'based-on count');
 ok((await page.locator('.points li').allTextContents()).join('|') === 'Clear explanation of Coulomb’s law|Good for beginners|Audio is low in the first 10 minutes|Superposition part goes too fast', 'pros and cons shown');
 ok(await page.isVisible('#cta'), 'notes button appears with topics');
+ok((await page.textContent('#cta .meta')) === 'Being made now', 'notes already started when the lecture opened');
 await page.waitForTimeout(400);
 ok(await page.isHidden('#tabs'), 'no tabs before notes');
 await shot(page, '04-overview');
@@ -87,7 +88,7 @@ ok(await page.isVisible('.making'), 'notes in progress shown');
 ok(await page.isHidden('#cta'), 'button gone once notes start');
 await page.waitForTimeout(500);
 await shot(page, '06-notes-making');
-await page.waitForSelector('#open-notes', { timeout: 15000 });
+await page.waitForSelector('#open-notes', { timeout: 25000 });
 ok((await page.textContent('#open-notes')) === 'Start reading', 'first parts readable while the rest are made');
 ok((await page.textContent('.pdf-info .meta')).includes('ready'), 'shows how much is ready');
 await page.waitForTimeout(300);
@@ -100,7 +101,7 @@ await page.waitForTimeout(300);
 await shot(page, '08b-notes-reader-partial');
 await page.click('#reader-close');
 await page.waitForSelector('#reader', { state: 'hidden' });
-await page.waitForFunction(() => document.querySelector('#open-notes')?.textContent === 'Open notes', null, { timeout: 15000 });
+await page.waitForFunction(() => document.querySelector('#open-notes')?.textContent === 'Open notes', null, { timeout: 25000 });
 await page.waitForTimeout(400);
 await shot(page, '07-notes');
 ok(await page.isHidden('#reader'), 'notes tab: just the PDF card and Open notes');
