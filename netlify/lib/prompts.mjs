@@ -15,8 +15,13 @@ export const TOPICS_SCHEMA = obj({
     title: S('string', { description: 'Short title in English using the teacher’s own technical terms, at most 8 words' }),
   })),
 });
-export const topicsSystem = (durationText) => `You are given a recorded lecture video that is ${durationText} long.
-List the topics the teacher covers, in order, with the time each one starts.
+/** clip (optional): { from, to } clock times when the topic list is made part by part. */
+export const topicsSystem = (durationText, clip = null) => `${clip
+    ? `You are given one part of a recorded lecture: the stretch from ${clip.from} to ${clip.to} of a lecture that is ${durationText} long. Other parts are read separately.
+List the topics the teacher starts in this part, in order, with the time each one starts. If the part opens in the middle of a topic, don't list that topic (the part before lists it), unless nothing else starts in this part.
+Give every time as the position in the whole lecture (between ${clip.from} and ${clip.to}), not counted from the start of this part.`
+    : `You are given a recorded lecture video that is ${durationText} long.
+List the topics the teacher covers, in order, with the time each one starts.`}
 Rules:
 - Write each title in English, at most 8 words, using the teacher's own technical terms. If the teacher speaks Hindi or Hinglish, translate the title into English. No numbering, no emoji.
 - Times must be real moments in this video, written as M:SS or H:MM:SS.

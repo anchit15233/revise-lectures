@@ -43,6 +43,10 @@ export function makeFetch({ gemini = {}, log = [] } = {}) {
       const model = decodeURIComponent(u.pathname.split('/models/')[1] || '').split(':')[0];
       let answer = (typeof gemini[kind] === 'function' ? gemini[kind](body, model) : gemini[kind]) ?? DEFAULT_ANSWERS[kind];
       if (kind === 'notes' && answer === DEFAULT_ANSWERS.notes) answer = clipOf(answer, body.contents[0].parts[0].video_metadata);
+      if (kind === 'topics' && answer === DEFAULT_ANSWERS.topics) {
+        const m = body.contents[0].parts[0].video_metadata || {};
+        if (m.start_offset) { const [a, b] = [parseInt(m.start_offset, 10), parseInt(m.end_offset, 10)]; answer = { topics: answer.topics.filter((t) => secs(t.start) >= a && secs(t.start) < b) }; }
+      }
       if (answer instanceof Response) return answer;
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] }, finishReason: 'STOP' }] });
     }

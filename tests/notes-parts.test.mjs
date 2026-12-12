@@ -98,3 +98,23 @@ test('one topic split over two parts becomes one section', () => {
   const m = mergeNotes([{ sections: [sec('Intro', 0, 'a'), sec("Gauss's law", 300, 'b')], likely: [], practice: [] }, { sections: [sec("Gauss's law", 310, 'c')], likely: [], practice: [] }]);
   assert.deepEqual(m.sections.map((s) => [s.title, s.points.map((p) => p.text).join('')]), [['Intro', 'a'], ["Gauss's law", 'bc']]);
 });
+
+test('topic list: long lecture read in parts at once, shown as found, joined without repeats', async () => {
+  _resetGeminiState();
+  const { makeTopics } = await import('../netlify/lib/jobs.mjs');
+  let inFlight = 0; let most = 0;
+  const upstream = makeFetch({ gemini: { topics: (body) => {
+    const m = body.contents[0].parts[0].video_metadata;
+    const a = parseInt(m.start_offset || '0', 10);
+    // each part repeats the topic it opened in, and counts one time from the clip start
+    return { topics: [{ start: '0:05', title: a ? `Topic at ${a - 100}` : 'Intro' }, { start: '2:00', title: `Topic at ${a + 120}` }] };
+  } } });
+  const fetchImpl = async (u, i) => { inFlight += 1; most = Math.max(most, inFlight); await new Promise((r) => setTimeout(r, 5)); try { return await upstream(u, i); } finally { inFlight -= 1; } };
+  const seen = [];
+  const t = await makeTopics(video, env, fetchImpl, { progress: (p) => { seen.push(p.length); } });
+  assert.equal(most, 5, 'all 5 parts at once');
+  assert.ok(t.every((x, i) => !i || x.start > t[i - 1].start), 'in time order');
+  assert.ok(seen.length >= 1 && seen.every((n) => n < t.length), 'partial lists before the full one');
+  assert.equal(t[0].start, 5);
+  assert.ok(t.some((x) => x.start === 872 + 120), 'times counted from a part start are moved into the lecture');
+});
