@@ -11,9 +11,9 @@ const video = { id: 'lecture0001', duration: 4360, channelId: 'UCowner' };
 const topics = checkTopics(DEFAULT_ANSWERS.topics, 4360);
 const memStore = () => { const m = new Map(); return { m, get: async (k) => (m.has(k) ? structuredClone(m.get(k)) : null), set: async (k, v) => { m.set(k, structuredClone(v)); } }; };
 
-test('parts follow topic starts, cover the whole lecture with no gaps, and stay near 10 minutes', () => {
+test('parts follow topic starts, cover the whole lecture with no gaps, and stay near 7 to 12 minutes', () => {
   const c = planChunks(topics, 4360);
-  assert.deepEqual(c.map((x) => [x.start, x.end]), [[0, 730], [730, 1882], [1882, 2405], [2405, 3090], [3090, 3795], [3795, 4360]]);
+  assert.deepEqual(c.map((x) => [x.start, x.end]), [[0, 730], [730, 1188], [1188, 1882], [1882, 2405], [2405, 3090], [3090, 3795], [3795, 4360]]);
   for (const d of [600, 1167, 2700, 3 * 3600]) {
     const p = planChunks([], d);
     assert.equal(p[0].start, 0); assert.equal(p.at(-1).end, d);
@@ -21,7 +21,8 @@ test('parts follow topic starts, cover the whole lecture with no gaps, and stay 
     assert.ok(p.length <= 12);
   }
   assert.equal(planChunks(topics, 800).length, 1, 'a short lecture is one part');
-  assert.equal(planChunks([], 3 * 3600).length, 12, 'a 3-hour lecture is at most 12 parts');
+  assert.equal(planChunks([], 3 * 3600).length, 10, 'a 3-hour lecture is at most 10 parts');
+  assert.deepEqual(planChunks([], 3600).map((x) => x.end - x.start), Array(9).fill(400), 'no topic list: even parts');
   // one 40-minute topic is cut into even pieces
   const long = planChunks([{ start: 0 }, { start: 300 }, { start: 2700 }], 3000);
   assert.ok(long.every((x) => x.end - x.start <= 1200), JSON.stringify(long));
@@ -65,7 +66,8 @@ test('notes parts run at the same time, report progress from the start, and a re
   const counting = async (u, i) => { if (/generateContent/.test(String(u))) calls += 1; return upstream(u, i); };
   seen.length = 0;
   const notes = await makeNotes(video, env, counting, { store, topics, progress: (p, n) => { seen.push([p?.sections.length ?? 0, n.done]); } });
-  assert.equal(calls, 6 - cached.length, 'only the parts not saved before');
+  assert.equal(calls, 7 - cached.length, 'only the parts not saved before');
+  assert.equal(cached.length, 6, 'every part ran in the first round, so all but the failed one were saved');
   assert.equal(notes.sections.length, 4);
   assert.equal(notes.practice.length, 6);
   assert.deepEqual(seen[0], [0, 0]);

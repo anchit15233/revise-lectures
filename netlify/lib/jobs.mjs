@@ -112,8 +112,8 @@ export async function makeTopics(video, env, fetchImpl) {
   return topics;
 }
 
-// How many parts of the notes are asked for at the same time (free Gemini allows ~10 requests a minute).
-const NOTES_PARALLEL = 5;
+// How many parts of the notes are asked for at the same time: all of them (at most 10 parts), so no part waits for a second round.
+const NOTES_PARALLEL = 10;
 const NOTES_DEADLINE_MS = 13 * 60_000; // the background function may run 15 minutes
 
 /** Practice questions asked of each part, so the whole lecture gets about 6 to 10. */
@@ -140,7 +140,10 @@ async function notesPart(video, clip, total, ctx) {
   let checked = checkNotes(whole ? answer : alignClipTimes(answer, clip.start, clip.end), video.duration);
   // Each part keeps only what falls in its own stretch, so nothing is written twice by two parts.
   if (!whole) {
-    const carried = [...topics].reverse().find((t) => t.start < clip.start - 60)?.start ?? null;
+    // The topic already under way when this part starts may be dated to when it began. Without a
+    // topic list, the part's earliest section is taken to be that one.
+    const carried = topics.length ? ([...topics].reverse().find((t) => t.start < clip.start - 60)?.start ?? null)
+      : (checked.sections.length ? Math.min(...checked.sections.map((x) => x.time)) : null);
     checked = keepInClip(checked, clip, carried);
   }
   if (store) await store.set(key, checked);

@@ -29,7 +29,8 @@ Environment variables (Site configuration → Environment variables):
 | `GEMINI_MODEL` | no | default `gemini-3.8-flash` |
 | `GEMINI_FALLBACK_MODEL` | no | blank = newest Flash-Lite found automatically; `none` = no fallback |
 | `DAILY_LIMIT` | no | new lectures per visitor per day, default 30 (`0` = no limit). Lectures already made are free |
-| `NOTES_PARALLEL` | no | how many parts of the notes are made at the same time, default 5 |
+| `NOTES_ON_OPEN` | no | `0` = make notes only when the student taps; default: start them as soon as a lecture opens |
+| `NOTES_PARALLEL` | no | how many parts of the notes are made at the same time, default 10 (all parts at once) |
 | `EXPORT_PASSWORD` | for the usage log | password for downloading the usage log (8+ characters) |
 
 Build settings: none needed. `netlify.toml` sets the publish folder (`public`), functions folder and security headers. Netlify installs `@netlify/blobs` from `package.json` automatically.
