@@ -5,6 +5,8 @@ export const VIDEOS = {
   commentsOff: { duration: 'PT20M', privacy: 'public', title: 'Comments off', comments: 'off' },
   privateVid1: { duration: 'PT20M', privacy: 'unlisted', title: 'Hidden' },
   tooLongVid1: { duration: 'PT3H0M1S', privacy: 'public', title: 'Marathon' },
+  chapters001: { duration: 'PT58M', privacy: 'public', title: 'Current Electricity One Shot', comments: 'many',
+    description: 'Full chapter in one shot!\n\n0:00 Intro 🔥\n2:15 Ohm ka law kya hai\n(14:40) - Drift velocity\nResistivity and temperature - 31:05\n45:20 Join telegram for notes\n\n#physics' },
   noEmbedVid1: { duration: 'PT30M', privacy: 'public', title: 'No embed', comments: 'many', embeddable: false },
 };
 
@@ -25,7 +27,7 @@ export function makeFetch({ gemini = {}, log = [] } = {}) {
       const v = VIDEOS[id];
       if (u.pathname.endsWith('/videos')) {
         if (!v) return Response.json({ items: [] });
-        return Response.json({ items: [{ id, snippet: { title: v.title, channelTitle: 'Sample Physics Channel', channelId: 'UCowner', liveBroadcastContent: 'none' },
+        return Response.json({ items: [{ id, snippet: { title: v.title, description: v.description || '', channelTitle: 'Sample Physics Channel', channelId: 'UCowner', liveBroadcastContent: 'none' },
           contentDetails: { duration: v.duration }, status: { privacyStatus: v.privacy, embeddable: v.embeddable !== false }, statistics: { commentCount: '200' } }] });
       }
       if (u.pathname.endsWith('/commentThreads')) {
@@ -39,10 +41,14 @@ export function makeFetch({ gemini = {}, log = [] } = {}) {
       const body = JSON.parse(init.body);
       log.push(body);
       const sys = body.systemInstruction.parts[0].text;
-      const kind = /viewer comments/.test(sys) ? 'reviews' : /complete study notes/.test(sys) ? 'notes' : 'topics';
+      const kind = /chapter titles/.test(sys) ? 'chapters' : /viewer comments/.test(sys) ? 'reviews' : /complete study notes/.test(sys) ? 'notes' : 'topics';
       const model = decodeURIComponent(u.pathname.split('/models/')[1] || '').split(':')[0];
       let answer = (typeof gemini[kind] === 'function' ? gemini[kind](body, model) : gemini[kind]) ?? DEFAULT_ANSWERS[kind];
       if (kind === 'notes' && answer === DEFAULT_ANSWERS.notes) answer = clipOf(answer, body.contents[0].parts[0].video_metadata);
+      if (kind === 'topics' && answer === DEFAULT_ANSWERS.topics) {
+        const m = body.contents[0].parts[0].video_metadata || {};
+        if (m.start_offset) { const [a, b] = [parseInt(m.start_offset, 10), parseInt(m.end_offset, 10)]; answer = { topics: answer.topics.filter((t) => secs(t.start) >= a && secs(t.start) < b) }; }
+      }
       if (answer instanceof Response) return answer;
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] }, finishReason: 'STOP' }] });
     }
@@ -62,6 +68,8 @@ export function clipOf(notes, meta = {}) {
 // Comment numbers below refer to the useful comments list (spam removed), 1-based:
 // 1-12 explanation, 13-18 beginners, 19-23 audio, 24-27 superposition.
 export const DEFAULT_ANSWERS = {
+  // Rewrites the 5 chapters of chapters001 (intro and promotion dropped).
+  chapters: { titles: ['', "Ohm's law", 'Drift velocity', 'Resistivity and temperature', ''] },
   reviews: {
     pros: [{ point: 'Clear explanation of Coulomb’s law', comments: [1, 2, 3, 4, 5] }, { point: 'Good for beginners', comments: [13, 14, 15] }, { point: 'Funny teacher', comments: [1, 2] }],
     cons: [{ point: 'Audio is low in the first 10 minutes', comments: [19, 20, 21, 22] }, { point: 'Superposition part goes too fast', comments: [24, 25, 26] }],

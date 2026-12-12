@@ -45,7 +45,7 @@ test('full flow: overview first, notes only when asked, results cached', async (
   assert.equal(s.topics.result.length, 8);
   assert.equal(s.topics.result[7].start, 3795);
   assert.equal(s.notes, null, 'no notes until the student asks');
-  assert.equal(h.log.length, 2, 'two Gemini calls: comments and topics');
+  assert.equal(h.log.length, 1 + 5, 'Gemini calls: comments, and topics in 5 parts read at once');
   const topicsReq = h.log.find((b) => b.contents[0].parts[0].file_data);
   assert.equal(topicsReq.contents[0].parts[0].file_data.file_uri, 'https://www.youtube.com/watch?v=lecture0001');
   assert.equal(topicsReq.generationConfig.mediaResolution, 'MEDIA_RESOLUTION_LOW');
@@ -163,7 +163,7 @@ test('lectures read with older instructions get fresh topics and notes; viewer p
   await lecture(post('/api/lecture', { url: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
   s = await (await status(new Request('http://local/api/status?v=lecture0001'), { env })).json();
   assert.equal(s.topics.status, 'done');
-  assert.equal(h.log.length - before, 1, 'only topics were redone');
+  assert.equal(h.log.length - before, 5, 'only topics were redone (in 5 parts)');
   assert.match(h.log.at(-1).systemInstruction.parts[0].text, /in English/);
   await notes(post('/api/notes', { v: 'lecture0001' }), { env, fetchImpl: h.fetchImpl });
   assert.match(h.log.find((b) => /complete study notes/.test(b.systemInstruction.parts[0].text)).systemInstruction.parts[0].text, /even when the teacher speaks Hindi or Hinglish/);

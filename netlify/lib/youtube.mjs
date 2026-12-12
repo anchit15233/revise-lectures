@@ -1,7 +1,7 @@
 // YouTube Data API v3 (needs YOUTUBE_API_KEY). Official API, so it works from Netlify's servers.
 import { HttpError } from './http.mjs';
 import { parseIsoDuration } from '../../public/lib/time.js';
-import { MAX_SECONDS } from './checks.mjs';
+import { MAX_SECONDS, parseChapters } from './checks.mjs';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 
@@ -56,6 +56,8 @@ export function describeVideo(v) {
     duration,
     embeddable: v.status?.embeddable !== false,
     commentCount: Number(v.statistics?.commentCount ?? -1),
+    // Chapter timestamps the channel wrote in the description, if any: the quickest topic list.
+    chapters: parseChapters(v.snippet?.description, duration),
   };
 }
 

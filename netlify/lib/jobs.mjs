@@ -6,7 +6,7 @@ import { fetchComments } from './youtube.mjs';
 import { usefulComments, checkReviews, MIN_USEFUL } from './comments.mjs';
 import { checkTopics, checkNotes, framesPerSecond, planChunks, alignClipTimes, mergeNotes, keepInClip, MIN_PRACTICE } from './checks.mjs';
 import { formatClock } from '../../public/lib/time.js';
-import { TOPICS_SCHEMA, topicsSystem, REVIEWS_SCHEMA, reviewsSystem, reviewsPrompt, NOTES_SCHEMA, notesSystem, durationText } from './prompts.mjs';
+import { CHAPTERS_SCHEMA, chaptersSystem, chaptersPrompt, TOPICS_SCHEMA, topicsSystem, REVIEWS_SCHEMA, reviewsSystem, reviewsPrompt, NOTES_SCHEMA, notesSystem, durationText } from './prompts.mjs';
 import { needsStart, isOutdated } from './store.mjs';
 import { PROMPT_VERSION } from './prompts.mjs';
 
@@ -18,7 +18,7 @@ export async function stateOf(store, id) {
   if (!video) return null;
   // A result made with older instructions is hidden, so the page offers to make it again.
   const pub = (r, part) => (r && !isOutdated(r, PROMPT_VERSION[part]) ? { status: r.status, ...(r.result !== undefined ? { result: r.result } : {}), ...(r.progress ? { progress: r.progress } : {}), ...(r.error ? { error: r.error } : {}) } : null);
-  const { channelId, ...v } = video;
+  const { channelId, chapters, ...v } = video;
   return { video: v, reviews: pub(reviews, 'reviews'), topics: pub(topics, 'topics'), notes: pub(notes, 'notes') };
 }
 
@@ -101,13 +101,65 @@ function videoPart(video, kind, clip = null) {
   return { file_data: { file_uri: youtubeUrl(video.id) }, video_metadata: meta };
 }
 
-export async function makeTopics(video, env, fetchImpl) {
+/** Topics of one stretch of the lecture (or the whole of a short one), as raw { start, title } in the whole lecture. */
+async function topicsPart(video, clip, whole, env, fetchImpl, deadlineAt) {
   const answer = await callJson({
-    env, fetchImpl, system: topicsSystem(durationText(video.duration)),
-    parts: [videoPart(video, 'topics'), { text: 'List the topics with their start times.' }],
-    schema: TOPICS_SCHEMA, maxTokens: 8192, timeoutMs: 6 * 60_000, mediaResolution: 'MEDIA_RESOLUTION_LOW', label: 'topics',
+    env, fetchImpl, system: topicsSystem(durationText(video.duration), whole ? null : { from: formatClock(clip.start), to: formatClock(clip.end) }),
+    parts: [videoPart(video, 'topics', whole ? null : clip), { text: whole ? 'List the topics with their start times.' : `List the topics that start between ${formatClock(clip.start)} and ${formatClock(clip.end)}, with their start times.` }],
+    schema: TOPICS_SCHEMA, maxTokens: 8192, deadlineAt, mediaResolution: 'MEDIA_RESOLUTION_LOW', label: whole ? 'topics' : `topics ${clip.start}-${clip.end}`,
   });
-  const topics = checkTopics(answer, video.duration);
+  const list = checkTopics(whole ? answer : alignClipTimes(answer, clip.start, clip.end), video.duration);
+  return whole ? list : list.filter((t) => t.start >= clip.start - 20 && t.start < clip.end);
+}
+
+/**
+ * The topic list. A lecture longer than about 20 minutes is read in parts of about 15 minutes (at most 6), all
+ * at once, and progress(partial) gets the topics found so far from the start of the lecture.
+ */
+/**
+ * The topic list from the chapters the channel wrote in the description, titles rewritten into clear
+ * English by the light model. Seconds instead of reading the video. null when it can't be used.
+ */
+export async function topicsFromChapters(video, env, fetchImpl) {
+  const ch = Array.isArray(video.chapters) ? video.chapters : [];
+  if (ch.length < 3) return null;
+  try {
+    const answer = await callJson({
+      env, fetchImpl, system: chaptersSystem, parts: [{ text: chaptersPrompt(ch) }],
+      schema: CHAPTERS_SCHEMA, maxTokens: 4096, timeoutMs: 45_000, preferLite: true, label: 'chapters',
+    });
+    const titles = Array.isArray(answer?.titles) ? answer.titles : [];
+    if (titles.length !== ch.length) return null;
+    const topics = checkTopics({ topics: ch.map((c, i) => ({ start: c.start, title: titles[i] })) }, video.duration);
+    return topics.length >= 2 ? topics : null;
+  } catch (e) {
+    console.error('chapters failed, reading the video instead:', e.message);
+    return null;
+  }
+}
+
+export async function makeTopics(video, env, fetchImpl, { progress = () => {} } = {}) {
+  const fromChapters = await topicsFromChapters(video, env, fetchImpl);
+  if (fromChapters) return fromChapters;
+  const deadlineAt = Date.now() + 6 * 60_000;
+  // Fewer, longer parts than the notes: the notes start at the same time, and Gemini's free tier allows
+  // only so many requests a minute.
+  const clips = planChunks([], video.duration, { target: 900, maxChunks: 6 });
+  const whole = clips.length === 1;
+  const results = new Array(clips.length).fill(null);
+  const report = () => {
+    let k = 0;
+    while (k < results.length && results[k]) k += 1;
+    if (k && k < results.length) return progress(checkTopics({ topics: results.slice(0, k).flat() }, video.duration), { done: k, total: clips.length });
+    return null;
+  };
+  await Promise.all(clips.map(async (clip, i) => {
+    results[i] = await topicsPart(video, clip, whole, env, fetchImpl, deadlineAt);
+    if (!whole) await report();
+  }));
+  let topics = checkTopics({ topics: results.flat() }, video.duration);
+  // A topic carried across a part boundary may be listed twice in a row: keep the first.
+  topics = topics.filter((t, i) => !i || t.title.toLowerCase() !== topics[i - 1].title.toLowerCase());
   if (!topics.length) throw new HttpError(422, 'We couldn’t find clear topics in this lecture.');
   return topics;
 }
@@ -195,7 +247,7 @@ export async function runJob(store, id, part, { env = process.env, fetchImpl = f
   if (part === 'overview') {
     await Promise.all([
       runPart(store, id, 'reviews', () => makeReviews(video, env, fetchImpl), now),
-      runPart(store, id, 'topics', () => makeTopics(video, env, fetchImpl), now),
+      runPart(store, id, 'topics', (progress) => makeTopics(video, env, fetchImpl, { progress }), now),
     ]);
   } else if (part === 'notes') {
     const topics = await store.get(`topics/${id}`);

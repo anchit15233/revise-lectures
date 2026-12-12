@@ -98,3 +98,53 @@ test('one topic split over two parts becomes one section', () => {
   const m = mergeNotes([{ sections: [sec('Intro', 0, 'a'), sec("Gauss's law", 300, 'b')], likely: [], practice: [] }, { sections: [sec("Gauss's law", 310, 'c')], likely: [], practice: [] }]);
   assert.deepEqual(m.sections.map((s) => [s.title, s.points.map((p) => p.text).join('')]), [['Intro', 'a'], ["Gauss's law", 'bc']]);
 });
+
+test('topic list: long lecture read in parts at once, shown as found, joined without repeats', async () => {
+  _resetGeminiState();
+  const { makeTopics } = await import('../netlify/lib/jobs.mjs');
+  let inFlight = 0; let most = 0;
+  const upstream = makeFetch({ gemini: { topics: (body) => {
+    const m = body.contents[0].parts[0].video_metadata;
+    const a = parseInt(m.start_offset || '0', 10);
+    // each part repeats the topic it opened in, and counts one time from the clip start
+    return { topics: [{ start: '0:05', title: a ? `Topic at ${a - 100}` : 'Intro' }, { start: '2:00', title: `Topic at ${a + 120}` }] };
+  } } });
+  const fetchImpl = async (u, i) => { inFlight += 1; most = Math.max(most, inFlight); await new Promise((r) => setTimeout(r, 5)); try { return await upstream(u, i); } finally { inFlight -= 1; } };
+  const seen = [];
+  const t = await makeTopics(video, env, fetchImpl, { progress: (p) => { seen.push(p.length); } });
+  assert.equal(most, 5, 'all 5 parts at once');
+  assert.ok(t.every((x, i) => !i || x.start > t[i - 1].start), 'in time order');
+  assert.ok(seen.length >= 1 && seen.every((n) => n < t.length), 'partial lists before the full one');
+  assert.equal(t[0].start, 5);
+  assert.ok(t.some((x) => x.start === 872 + 120), 'times counted from a part start are moved into the lecture');
+});
+
+test('YouTube chapters in the description are read like YouTube does', async () => {
+  const { parseChapters } = await import('../netlify/lib/checks.mjs');
+  const d = 'Great lecture\n0:00 Intro\n2:15 - Ohm ka law\n(14:40) Drift velocity\nResistivity - 31:05\nlink: example.com';
+  assert.deepEqual(parseChapters(d, 3600), [{ start: 0, title: 'Intro' }, { start: 135, title: 'Ohm ka law' }, { start: 880, title: 'Drift velocity' }, { start: 1865, title: 'Resistivity' }]);
+  assert.deepEqual(parseChapters('2:00 a\n3:00 b\n4:00 c', 3600), [], 'must start at 0:00');
+  assert.deepEqual(parseChapters('0:00 a\n3:00 b', 3600), [], 'at least 3');
+  assert.deepEqual(parseChapters('0:00 a\n0:05 b\n4:00 c', 3600), [], 'at least 10 s apart');
+  assert.deepEqual(parseChapters('', 3600), []);
+});
+
+test('a lecture with chapters gets its topic list from them in one quick text request', async () => {
+  _resetGeminiState();
+  const { videoInfo } = await import('../netlify/lib/youtube.mjs');
+  const { makeTopics } = await import('../netlify/lib/jobs.mjs');
+  const log = [];
+  const fetchImpl = makeFetch({ log });
+  const v = await videoInfo('chapters001', env, fetchImpl);
+  assert.equal(v.chapters.length, 5);
+  const t = await makeTopics(v, env, fetchImpl);
+  assert.deepEqual(t, [{ start: 135, title: "Ohm's law" }, { start: 880, title: 'Drift velocity' }, { start: 1865, title: 'Resistivity and temperature' }]);
+  assert.equal(log.length, 1, 'one text request, no video');
+  assert.ok(!log[0].contents[0].parts[0].file_data);
+  // A wrong-length answer falls back to reading the video.
+  _resetGeminiState();
+  const log2 = [];
+  const t2 = await makeTopics(v, env, makeFetch({ log: log2, gemini: { chapters: { titles: ['x'] } } }));
+  assert.ok(log2.some((b) => b.contents[0].parts[0].file_data), 'video read instead');
+  assert.ok(Array.isArray(t2));
+});

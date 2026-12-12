@@ -15,14 +15,33 @@ export const TOPICS_SCHEMA = obj({
     title: S('string', { description: 'Short title in English using the teacher’s own technical terms, at most 8 words' }),
   })),
 });
-export const topicsSystem = (durationText) => `You are given a recorded lecture video that is ${durationText} long.
-List the topics the teacher covers, in order, with the time each one starts.
+/** clip (optional): { from, to } clock times when the topic list is made part by part. */
+export const topicsSystem = (durationText, clip = null) => `${clip
+    ? `You are given one part of a recorded lecture: the stretch from ${clip.from} to ${clip.to} of a lecture that is ${durationText} long. Other parts are read separately.
+List the topics the teacher starts in this part, in order, with the time each one starts. If the part opens in the middle of a topic, don't list that topic (the part before lists it), unless nothing else starts in this part.
+Give every time as the position in the whole lecture (between ${clip.from} and ${clip.to}), not counted from the start of this part.`
+    : `You are given a recorded lecture video that is ${durationText} long.
+List the topics the teacher covers, in order, with the time each one starts.`}
 Rules:
 - Write each title in English, at most 8 words, using the teacher's own technical terms. If the teacher speaks Hindi or Hinglish, translate the title into English. No numbering, no emoji.
 - Times must be real moments in this video, written as M:SS or H:MM:SS.
 - One entry per real change of topic. Solved examples or problems the teacher works through count as topics ("Solved problem: …").
 - Roughly one topic every 5 to 12 minutes; a short video may have only 2 or 3.
 - Skip greetings, sponsor messages and channel promotion.`;
+
+// ---------- Topic titles from the video's own chapters (text only)
+export const CHAPTERS_SCHEMA = obj({
+  titles: arr(S('string'), 'One title per chapter, same order and same number as given; empty string for a chapter that is only a greeting, promotion or ad'),
+});
+export const chaptersSystem = `You are given the chapter titles a teacher's channel wrote for a recorded lecture, numbered in order.
+Rewrite each as a topic title for a student.
+Rules:
+- Clear, simple English, at most 8 words. If a title is in Hindi or Hinglish, translate it faithfully into English.
+- Keep the teacher's own technical terms, names of laws and symbols. Don't add anything that isn't in the title.
+- Remove emoji, numbering, hashtags, timestamps and words like "part" or "chapter" that add nothing.
+- Give an empty string for a chapter that is only a greeting, introduction to the channel, promotion, ad or ending.
+- Return exactly one title per chapter, in the same order.`;
+export const chaptersPrompt = (chapters) => chapters.map((c, i) => `${i + 1}. ${c.title}`).join('\n');
 
 // ---------- Viewer pros and cons (text only)
 export const REVIEWS_SCHEMA = obj({

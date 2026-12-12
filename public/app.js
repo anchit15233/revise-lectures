@@ -284,11 +284,19 @@ function renderTopics(r) {
   if (list.dataset.key === key) return;
   list.dataset.key = key;
   note.textContent = '';
-  if (!r || busy(r)) { note.textContent = 'Marking topics… about a minute'; list.replaceChildren(...skeleton([210, 170, 240, 190])); return; }
+  const row = (t) => el('li', {}, el('a', { href: `https://www.youtube.com/watch?v=${S.id}&t=${t.start}s`, onclick: (e) => { e.preventDefault(); seek(t.start); } },
+    el('span', { class: 't', text: formatClock(t.start) }), el('span', { class: 'n', text: t.title })));
+  // Long lectures are read in parts: the topics found so far show at once, the rest as placeholders.
+  if (!r || busy(r)) {
+    const found = Array.isArray(r?.result) ? r.result : [];
+    if (!found.length) note.textContent = 'Marking topics…';
+    list.replaceChildren(...found.map(row), ...skeleton(found.length ? [210, 170] : [210, 170, 240, 190]));
+    if (found.length) markPlaying();
+    return;
+  }
   if (r.status === 'error') { list.replaceChildren(el('li', {}, retryBox(r.error, retryOverview))); return; }
   track('topics_seen', { video: S.id }, `topics:${S.id}`);
-  list.replaceChildren(...r.result.map((t) => el('li', {}, el('a', { href: `https://www.youtube.com/watch?v=${S.id}&t=${t.start}s`, onclick: (e) => { e.preventDefault(); seek(t.start); } },
-    el('span', { class: 't', text: formatClock(t.start) }), el('span', { class: 'n', text: t.title })))));
+  list.replaceChildren(...r.result.map(row));
   markPlaying();
 }
 

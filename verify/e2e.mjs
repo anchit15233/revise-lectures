@@ -15,7 +15,11 @@ const delayed = async (url, init) => {
     const off = parseInt(JSON.parse(init.body).contents[0].parts[0].video_metadata.start_offset || '0', 10);
     await new Promise((r) => setTimeout(r, 8000 + off * 1.5)); // notes start on open, so they take longer than topics here
   }
-  if (u.includes('generativelanguage') && init?.body && /List the topics/.test(init.body)) await new Promise((r) => setTimeout(r, 4000));
+  // Topics come in parts too; later parts later, so the list fills in from the top.
+  if (u.includes('generativelanguage') && init?.body && /List the topics/.test(init.body)) {
+    const off = parseInt(JSON.parse(init.body).contents[0].parts[0].video_metadata.start_offset || '0', 10);
+    await new Promise((r) => setTimeout(r, 2500 + off * 0.8));
+  }
   return upstream(url, init);
 };
 const server = await start({ port: 0, fetchImpl: delayed, env });
@@ -67,6 +71,9 @@ await page.waitForSelector('#lecture:not([hidden])');
 await page.waitForFunction(() => document.querySelector('#topics-note').textContent.includes('Marking'));
 await page.waitForFunction(() => document.querySelectorAll('.points li').length > 0);
 await shot(page, '03-first-look-arriving');
+await page.waitForFunction(() => document.querySelectorAll('#topics a').length > 0 && document.querySelectorAll('#topics a').length < 8);
+ok((await page.locator('#topics .skel').count()) > 0, 'topics fill in from the top, placeholders below');
+await shot(page, '03b-topics-arriving');
 ok(await page.isHidden('#cta'), 'no notes button before topics are ready');
 await page.waitForFunction(() => document.querySelectorAll('#topics a').length === 8);
 ok((await page.textContent('#viewers-count')) === 'Based on 27 comments', 'based-on count');
@@ -185,6 +192,13 @@ await shot(p2, '13-few-comments');
 await p2.goto(`${base}/#v=noEmbedVid1`);
 await p2.waitForSelector('.no-embed');
 ok(true, 'no-embed fallback');
+
+// ---- A lecture with YouTube chapters: topics from them, in clear English, without reading the video
+const started = Date.now();
+await p2.goto(`${base}/#v=chapters001`);
+await p2.waitForFunction(() => document.querySelectorAll('#topics a').length === 3);
+ok(Date.now() - started < 2500, 'chapter topics arrive before any video part could');
+ok((await p2.locator('#topics a .n').allTextContents()).join('|') === "Ohm's law|Drift velocity|Resistivity and temperature", 'chapter titles rewritten, intro and promotion dropped');
 
 // ---- Desktop look
 const p3 = await newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
